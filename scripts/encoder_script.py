@@ -1,64 +1,54 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# Manejo de encoder rotativo + selector + menu LCD I2C para Raspberry Pi
-# Usa libreria gpiozero (encoder/selector) + smbus2 (LCD I2C)
+# Encoder rotativo + selector + menu LCD I2C (Raspberry Pi)
+# Encoder/selector: gpiozero. LCD: smbus2 (PCF8574 + HD44780).
 
 from gpiozero import Button, RotaryEncoder
 import smbus2
 import time
-import sys
 import signal
 import queue
 import threading
 
 # ============================================================
-# TASK 1: CONSTANTES DEL DRIVER LCD (PCF8574/HD44780)
+# CONSTANTES LCD (PCF8574 + HD44780)
 # ============================================================
-# PCF8574 expander bits
-LCD_RS          = 0x01
-LCD_RW          = 0x02
-LCD_EN          = 0x04
-LCD_BACKLIGHT   = 0x08
-LCD_NOBACKLIGHT = 0x00
+LCD_RS = 0x01
+LCD_RW = 0x02
+LCD_EN = 0x04
+LCD_BACKLIGHT = 0x08
 
-# HD44780 comandos
-LCD_CLEARDISPLAY    = 0x01
-LCD_RETURNHOME      = 0x02
-LCD_ENTRYMODESET    = 0x04
-LCD_DISPLAYCONTROL  = 0x08
-LCD_CURSORSHIFT     = 0x10
-LCD_FUNCTIONSET     = 0x20
-LCD_SETCGRAMADDR    = 0x40
-LCD_SETDDRAMADDR    = 0x80
+LCD_CLEARDISPLAY   = 0x01
+LCD_RETURNHOME     = 0x02
+LCD_ENTRYMODESET   = 0x04
+LCD_DISPLAYCONTROL = 0x08
+LCD_FUNCTIONSET    = 0x20
+LCD_SETDDRAMADDR   = 0x80
 
-# HD44780 flags
 LCD_ENTRYLEFT           = 0x02
-LCD_ENTRYRIGHT          = 0x00
-LCD_ENTRYSHIFTINCREMENT = 0x01
 LCD_ENTRYSHIFTDECREMENT = 0x00
 
-LCD_DISPLAYON  = 0x04
-LCD_DISPLAYOFF = 0x00
-LCD_CURSORON   = 0x02
-LCD_CURSOROFF  = 0x00
-LCD_BLINKON    = 0x01
-LCD_BLINKOFF   = 0x00
+LCD_DISPLAYON = 0x04
+LCD_CURSOROFF = 0x00
+LCD_BLINKOFF  = 0x00
 
-LCD_4BITMODE   = 0x00
-LCD_2LINE      = 0x08
-LCD_1LINE      = 0x00
-LCD_5x8DOTS    = 0x00
+LCD_4BITMODE = 0x00
+LCD_2LINE    = 0x08
+LCD_5x8DOTS  = 0x00
 
-# Direcciones de fila en DDRAM (20x4)
 LCD_ROW_OFFSETS = (0x00, 0x40, 0x14, 0x54)
 
 # ============================================================
-# TASK 2: PINES Y TIEMPOS
+# PINES
 # ============================================================
-ENCODER_A = 1
-ENCODER_B = 5
+ENCODER_A = 5   # canal A (según C++ que funcionó)
+ENCODER_B = 1   # canal B
 SELECTOR  = 4
-DEBOUNCE_ENCODER = 0.005
+
+# gpiozero emite 1 evento por transición (4 por detente).
+# Acumular 4 -> 1 evento por detente.
+TRANSITIONS_PER_DETENT = 4
+
 DEBOUNCE_SELECTOR = 0.05
 
 OPCIONES_MENU = [
@@ -66,301 +56,205 @@ OPCIONES_MENU = [
     "2. Hora",
     "3. Cronometro",
     "4. Brillo",
-    "5. Contraste"
+    "5. Contraste",
 ]
 
 VISIBLE_ROWS = 4
 TOTAL_OPTIONS = len(OPCIONES_MENU)
-TRANSITIONS_PER_DETENT = 4
 
 # ============================================================
-# TASK 2: CLASE LCD I2C PCF8574
+# LCD
 # ============================================================
-
 class LCD:
     def __init__(self, bus=1, address=0x27):
         self.addr = address
         self.bus = smbus2.SMBus(bus)
         self.backlight = LCD_BACKLIGHT
         self._init_display()
-        # Debug: confirm LCD response
-        try:
-            self._write4bits(0x30)
-            time.sleep(0.01)
-            print("DEBUG: LCD init sequence step 1 OK", flush=True)
-        except Exception as e:
-            print(f"DEBUG: LCD init step 1 failed: {e}", flush=True)
+
+    def _write(self, byte):
+        self.bus.write_byte(self.addr, byte | self.backlight)
 
     def _write4bits(self, value):
-        value = value | LCD_BACKLIGHT
-        try:
-            self.bus.write_byte(self.addr, value)
-        except Exception as e:
-            print(f"DEBUG: _write4bits error: {e}", flush=True)
-        # No hardware here, so we just log
-
-    def _pulse_enable(self, value):
-        value = value | LCD_EN
-        try:
-            self.bus.write_byte(self.addr, value)
-        except Exception as e:
-            print(f"DEBUG: _pulse_enable error: {e}", flush=True)
-        time.sleep(0.0001)
-        value = value & ~LCD_EN
-        try:
-            self.bus.write_byte(self.addr, value)
-        except Exception as e:
-            print(f"DEBUG: _pulse_enable end error: {e}", flush=True)
+        # Pulso EN: high -> low para latch
+        # value incluye RS si es dato (ya añadido por _send)
+        self._write(value | LCD_EN)
+        time.sleep(0.0005)
+        self._write(value)
+        time.sleep(0.0005)
 
     def _send(self, value, mode):
-        high_nibble = value & 0xF0
-        low_nibble = (value & 0x0F) << 4
-        self._write4bits(high_nibble | mode)
-        time.sleep(0.0001)
-        self._write4bits(low_nibble | mode)
-        time.sleep(0.0001)
+        high = (value & 0xF0) | mode
+        low  = ((value << 4) & 0xF0) | mode
+        self._write4bits(high)
+        self._write4bits(low)
+
+    def _cmd(self, c):
+        self._send(c, 0)
+
+    def _data(self, d):
+        self._send(d, LCD_RS)
 
     def _init_display(self):
-        # Secuencia de inicializacion 4-bit paso a paso con debug
-        try:
-            self._write4bits(0x30)
-            time.sleep(0.005)
-            print("DEBUG: LCD init step 1 (0x30) OK", flush=True)
-        except Exception as e:
-            print(f"DEBUG: LCD init step 1 failed: {e}", flush=True)
-
-        try:
-            self._write4bits(0x30)
-            time.sleep(0.0005)
-            print("DEBUG: LCD init step 2 (0x30) OK", flush=True)
-        except Exception as e:
-            print(f"DEBUG: LCD init step 2 failed: {e}", flush=True)
-
-        try:
-            self._write4bits(0x30)
-            time.sleep(0.0001)
-            print("DEBUG: LCD init step 3 (0x30) OK", flush=True)
-        except Exception as e:
-            print(f"DEBUG: LCD init step 3 failed: {e}", flush=True)
-
-        try:
-            self._write4bits(0x20)
-            time.sleep(0.0005)
-            print("DEBUG: LCD init step 4 (0x20) OK", flush=True)
-        except Exception as e:
-            print(f"DEBUG: LCD init step 4 failed: {e}", flush=True)
-
-        # Display on/off control: display on, cursor off, blink off
-        self._display_control = LCD_DISPLAYON
-        try:
-            self._send(LCD_DISPLAYCONTROL | self._display_control, 0)
-            print("DEBUG: LCD display control OK", flush=True)
-        except Exception as e:
-            print(f"DEBUG: LCD display control failed: {e}", flush=True)
-
-        # Entry mode: increment, no shift
-        self._display_mode = LCD_ENTRYLEFT | LCD_ENTRYSHIFTDECREMENT
-        try:
-            self._send(LCD_ENTRYMODESET | self._display_mode, 0)
-            print("DEBUG: LCD entry mode OK", flush=True)
-        except Exception as e:
-            print(f"DEBUG: LCD entry mode failed: {e}", flush=True)
-
-        # Clear display
-        try:
-            self.clear()
-            time.sleep(0.002)
-            print("DEBUG: LCD clear OK", flush=True)
-        except Exception as e:
-            print(f"DEBUG: LCD clear failed: {e}", flush=True)
-
-    def _write4bits(self, value):
-        value = value | LCD_BACKLIGHT
-        try:
-            self.bus.write_byte(self.addr, value)
-        except Exception as e:
-            print(f"DEBUG: _write4bits error: {e}", flush=True)
-        # No hardware here, so we just log
-
-    def _pulse_enable(self, value):
-        value = value | LCD_EN
-        try:
-            self.bus.write_byte(self.addr, value)
-        except Exception as e:
-            print(f"DEBUG: _pulse_enable error: {e}", flush=True)
-        time.sleep(0.0001)
-        value = value & ~LCD_EN
-        try:
-            self.bus.write_byte(self.addr, value)
-        except Exception as e:
-            print(f"DEBUG: _pulse_enable end error: {e}", flush=True)
-
-    def _send(self, value, mode):
-        high_nibble = value & 0xF0
-        low_nibble = (value & 0x0F) << 4
-        self._write4bits(high_nibble | mode)
-        time.sleep(0.0001)
-        self._write4bits(low_nibble | mode)
-        time.sleep(0.0001)
+        time.sleep(0.05)
+        # Sync 8-bit
+        self._write4bits(0x30); time.sleep(0.005)
+        self._write4bits(0x30); time.sleep(0.001)
+        self._write4bits(0x30); time.sleep(0.001)
+        # Switch 4-bit
+        self._write4bits(0x20); time.sleep(0.001)
+        # Function set: 4-bit, 2-line, 5x8
+        self._cmd(LCD_FUNCTIONSET | LCD_4BITMODE | LCD_2LINE | LCD_5x8DOTS)
+        time.sleep(0.001)
+        # Display on, cursor off, blink off
+        self._cmd(LCD_DISPLAYCONTROL | LCD_DISPLAYON | LCD_CURSOROFF | LCD_BLINKOFF)
+        time.sleep(0.001)
+        # Entry mode
+        self._cmd(LCD_ENTRYMODESET | LCD_ENTRYLEFT | LCD_ENTRYSHIFTDECREMENT)
+        time.sleep(0.001)
+        # Clear
+        self._cmd(LCD_CLEARDISPLAY)
+        time.sleep(0.002)
 
     def clear(self):
-        try:
-            self._send(LCD_CLEARDISPLAY, 0)
-            time.sleep(0.002)
-        except Exception as e:
-            print(f"DEBUG: clear error: {e}", flush=True)
-
-    def home(self):
-        try:
-            self._send(LCD_RETURNHOME, 0)
-            time.sleep(0.002)
-        except Exception as e:
-            print(f"DEBUG: home error: {e}", flush=True)
+        self._cmd(LCD_CLEARDISPLAY)
+        time.sleep(0.002)
 
     def set_cursor(self, col, row):
-        if row >= 4: row = 3
-        try:
-            self._send(LCD_SETDDRAMADDR | (col + LCD_ROW_OFFSETS[row]), 0)
-        except Exception as e:
-            print(f"DEBUG: set_cursor error: {e}", flush=True)
+        if row > 3: row = 3
+        if col > 19: col = 19
+        self._cmd(LCD_SETDDRAMADDR | (col + LCD_ROW_OFFSETS[row]))
 
     def write_string(self, s):
-        s = s[:20]
-        for char in s:
-            try:
-                self._send(ord(char), 1)
-            except Exception as e:
-                print(f"DEBUG: write_string error: {e}", flush=True)
+        for ch in s[:20]:
+            self._data(ord(ch))
 
     def backlight_on(self):
         self.backlight = LCD_BACKLIGHT
-        try:
-            self.bus.write_byte(self.addr, LCD_BACKLIGHT)
-        except Exception as e:
-            print(f"DEBUG: backlight_on error: {e}", flush=True)
+        self._write(0)
 
     def backlight_off(self):
-        self.backlight = LCD_NOBACKLIGHT
-        try:
-            self.bus.write_byte(self.addr, 0x00)
-        except Exception as e:
-            print(f"DEBUG: backlight_off error: {e}", flush=True)
+        self.backlight = 0
+        self._write(0)
 
     def close(self):
-        try:
-            self.bus.close()
-        except Exception as e:
-            print(f"DEBUG: close error: {e}", flush=True)
+        try: self.bus.close()
+        except: pass
 
 # ============================================================
-# TASK 3: CLASE EncoderDebounced
+# ENCODER + SELECTOR
 # ============================================================
-
-class EncoderDebounced:
-    def __init__(self, pin_a, pin_b, transitions_per_detent=TRANSITIONS_PER_DETENT):
+class EncoderSelector:
+    def __init__(self, pin_a, pin_b, pin_sel):
         self._accum = 0
-        self._tpd = transitions_per_detent
+        self._tpd = TRANSITIONS_PER_DETENT
         self._rotary = RotaryEncoder(pin_a, pin_b)
-        self._event_q = queue.Queue()
+        self._button = Button(pin_sel, pull_up=True, bounce_time=DEBOUNCE_SELECTOR)
+        self.events = queue.Queue()
+
         self._rotary.when_rotated_clockwise = self._on_cw
         self._rotary.when_rotated_counter_clockwise = self._on_ccw
+        self._button.when_pressed = self._on_click
 
     def _on_cw(self):
         self._accum += 1
         if self._accum >= self._tpd:
             self._accum = 0
-            self._event_q.put(+1)
+            self.events.put(("ENC", +1))
 
     def _on_ccw(self):
         self._accum -= 1
         if self._accum <= -self._tpd:
             self._accum = 0
-            self._event_q.put(-1)
+            self.events.put(("ENC", -1))
 
-    def get_event(self, timeout=0.1):
+    def _on_click(self):
+        self.events.put(("SEL", None))
+
+    def get(self, timeout=0.1):
         try:
-            return self._event_q.get(timeout=timeout)
+            return self.events.get(timeout=timeout)
         except queue.Empty:
-            return 0
+            return (None, None)
+
+    def close(self):
+        try: self._rotary.close()
+        except: pass
+        try: self._button.close()
+        except: pass
 
 # ============================================================
-# TASK 4: FUNCION draw_menu
+# MENU
 # ============================================================
-
 def draw_menu(lcd, options, selected, top_item):
     if selected < top_item:
         top_item = selected
     if selected >= top_item + VISIBLE_ROWS:
         top_item = selected - VISIBLE_ROWS + 1
-    filas = []
+
     for row in range(VISIBLE_ROWS):
         idx = top_item + row
         if idx < len(options):
             prefix = "> " if idx == selected else "  "
             line = prefix + options[idx]
-            line = line.ljust(20)[:20]
         else:
-            line = " " * 20
-        filas.append(line)
-    for row_idx, line in enumerate(filas):
-        # Debug: print what would be sent to LCD
-        print(f"DEBUG: LCD row {row_idx}: '{line}'", flush=True)
-        lcd.set_cursor(0, row_idx)
+            line = ""
+        line = line.ljust(20)[:20]
+        lcd.set_cursor(0, row)
         lcd.write_string(line)
     return top_item
 
 # ============================================================
-# TASK 5: FUNCION main
+# MAIN
 # ============================================================
-
 running = True
-def signal_handler(signum, frame):
+def _sig(sig, frame):
     global running
     running = False
 
 def main():
     global running
-    signal.signal(signal.SIGINT, signal_handler)
-    signal.signal(signal.SIGTERM, signal_handler)
-    
-    # Debug init
-    print("DEBUG: Starting main()", flush=True)
-    print("DEBUG: Initializing LCD...", flush=True)
+    signal.signal(signal.SIGINT, _sig)
+    signal.signal(signal.SIGTERM, _sig)
+
     lcd = LCD(bus=1, address=0x27)
     lcd.backlight_on()
-    print("DEBUG: LCD initialized, backlight on", flush=True)
-    
-    encoder = EncoderDebounced(ENCODER_A, ENCODER_B, TRANSITIONS_PER_DETENT)
-    selector = Button(SELECTOR, pull_up=True, bounce_time=DEBOUNCE_SELECTOR)
+
+    enc = EncoderSelector(ENCODER_A, ENCODER_B, SELECTOR)
+
     selected = 0
     top_item = 0
     top_item = draw_menu(lcd, OPCIONES_MENU, selected, top_item)
-    print("DEBUG: Initial menu drawn", flush=True)
-    
+
     while running:
-        ev_encoder = encoder.get_event(timeout=0.05)
-        if ev_encoder == +1:
-            selected = min(selected + 1, TOTAL_OPTIONS - 1)
+        kind, val = enc.get(timeout=0.1)
+        if kind == "ENC":
+            if val > 0:
+                selected = min(selected + 1, TOTAL_OPTIONS - 1)
+            else:
+                selected = max(selected - 1, 0)
             top_item = draw_menu(lcd, OPCIONES_MENU, selected, top_item)
-            print(f"DEBUG: Encoder CW, selected={selected}", flush=True)
-        elif ev_encoder == -1:
-            selected = max(selected - 1, 0)
+        elif kind == "SEL":
+            # Acción simple: mostrar opción seleccionada
+            lcd.clear()
+            lcd.set_cursor(0, 0)
+            lcd.write_string(OPCIONES_MENU[selected][:20])
+            lcd.set_cursor(0, 3)
+            lcd.write_string("Click para volver")
+            # Esperar otro click
+            while running:
+                k, _ = enc.get(timeout=0.1)
+                if k == "SEL":
+                    break
             top_item = draw_menu(lcd, OPCIONES_MENU, selected, top_item)
-            print(f"DEBUG: Encoder CCW, selected={selected}", flush=True)
-        time.sleep(0.02)
-    
-    print("DEBUG: Shutting down...", flush=True)
+
     lcd.clear()
-    try:
-        lcd.write_string("Adios!")
-    except Exception as e:
-        print(f"DEBUG: shutdown write error: {e}", flush=True)
-    time.sleep(1)
+    lcd.set_cursor(0, 0)
+    lcd.write_string("Adios!")
+    time.sleep(0.5)
     lcd.backlight_off()
     lcd.close()
-    encoder._rotary.close()
-    selector.close()
-    print("DEBUG: Shutdown complete", flush=True)
+    enc.close()
 
 if __name__ == "__main__":
     main()
