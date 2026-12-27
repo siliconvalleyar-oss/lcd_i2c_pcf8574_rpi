@@ -6,11 +6,11 @@ OBJ_DIR = obj
 BIN_DIR = bin
 TARGET = $(BIN_DIR)/App
 
-SRCS = $(SRC_DIR)/main.cpp $(SRC_DIR)/lcd.cpp
-OBJS = $(OBJ_DIR)/main.o $(OBJ_DIR)/lcd.o
-DEPS = $(INC_DIR)/lcd.hpp
+SRCS = $(SRC_DIR)/main.cpp $(SRC_DIR)/lcd.cpp $(SRC_DIR)/input.cpp $(SRC_DIR)/menu.cpp
+OBJS = $(SRCS:$(SRC_DIR)/%.cpp=$(OBJ_DIR)/%.o)
+DEPS = $(INC_DIR)/lcd.hpp $(INC_DIR)/input.hpp $(INC_DIR)/menu.hpp
 
-.PHONY: all clean distclean debug release docs
+.PHONY: all clean distclean debug release docs test run
 
 all: release
 
@@ -44,3 +44,7 @@ docs:
 
 run: $(TARGET)
 	sudo ./$(TARGET)
+
+test: | $(BIN_DIR)
+	$(CXX) $(CXXFLAGS) -I$(INC_DIR) tests/test.cpp $(SRC_DIR)/menu.cpp -o $(BIN_DIR)/test
+	./$(BIN_DIR)/test

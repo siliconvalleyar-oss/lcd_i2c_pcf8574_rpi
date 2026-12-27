@@ -1,66 +1,6 @@
 #include "lcd.hpp"
 #include <cerrno>
 #include <fcntl.h>
-#include <iostream>
-#include <chrono>
-#include <thread>
-
-GPIO::GPIO(int pin) : pin_(pin), sysfsPath_("/sys/class/gpio/gpio" + std::to_string(pin)) {
-    // Intentar exportar el pin GPIO, pero no fallar si no es posible
-    // (en este entorno es posible que no tengamos permisos)
-    int fd = open("/sys/class/gpio/export", O_WRONLY);
-    if (fd >= 0) {
-        char buf[8];
-        snprintf(buf, sizeof(buf), "%d", pin_);
-        ssize_t w1 = write(fd, buf, strlen(buf));
-    (void)w1;
-        close(fd);
-    }
-    // Configurar resistores pull-up internos
-    setPullUp(true);
-}
-
-void GPIO::setPullUp(bool enable) {
-    // Intentar configurar pull-up interno mediante sysfs
-    // Algunos kernels y boards soportan esto vía /sys/class/gpio/gpioX/pullup
-    int fd = open((sysfsPath_ + "/pullup").c_str(), O_WRONLY);
-    if (fd >= 0) {
-        char val = enable ? '1' : '0';
-        ssize_t w2 = write(fd, &val, 1);
-    (void)w2;
-        close(fd);
-    }
-}
-
-GPIO::~GPIO() {
-    unexportPin();
-}
-
-void GPIO::exportPin() {
-    std::ofstream exportFile("/sys/class/gpio/export");
-    if (!exportFile.is_open()) {
-        throw std::runtime_error("Failed to export GPIO " + std::to_string(pin_));
-    }
-    exportFile << pin_;
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-}
-
-void GPIO::unexportPin() {
-    std::ofstream unexportFile("/sys/class/gpio/unexport");
-    if (unexportFile.is_open()) {
-        unexportFile << pin_;
-    }
-}
-
-bool GPIO::read() const {
-    std::ifstream valueFile(sysfsPath_ + "/value");
-    if (!valueFile.is_open()) {
-        return false;
-    }
-    int value = 0;
-    valueFile >> value;
-    return value == 0; // Active low: 0 = pressed/selected
-}
 
 LCD::LCD(const std::string& i2c_device, uint8_t address)
     : fd_(-1), address_(address), backlight_mask_(LCD_BACKLIGHT),
