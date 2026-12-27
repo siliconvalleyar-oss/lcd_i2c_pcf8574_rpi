@@ -120,7 +120,7 @@ private:
 
     static constexpr int ENCODER_PIN_A = 1;
     static constexpr int ENCODER_PIN_B = 12;
-    static constexpr int ENCODER_SWITCH = 27;
+    static constexpr int ENCODER_SWITCH = 22;
 
     static constexpr const char* MENU_OPTIONS[5] = {
         "1. Contador",
