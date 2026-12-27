@@ -9,6 +9,25 @@
 #include <unistd.h>
 #include <cerrno>
 #include <cstring>
+#include <fstream>
+#include <sstream>
+#include <memory>
+
+class GPIO {
+public:
+    explicit GPIO(int pin);
+    ~GPIO();
+
+    bool read() const;
+    void exportPin();
+    void unexportPin();
+    void setPullUp(bool enable);
+
+private:
+    int pin_;
+    std::string sysfsPath_;
+    mutable std::ofstream valueFile_;
+};
 
 class LCD {
 public:
@@ -33,6 +52,14 @@ public:
     void backlightOff();
 
     int getFd() const { return fd_; }
+
+    static constexpr const char* const* getMenuOptions() {
+        return MENU_OPTIONS;
+    }
+
+    static constexpr int getMenuOptionCount() {
+        return 5;
+    }
 
 private:
     void i2cWrite(uint8_t data);
@@ -90,6 +117,17 @@ private:
     static constexpr uint32_t DELAY_CMD = 100;
     static constexpr uint32_t DELAY_CLEAR = 2000;
     static constexpr uint32_t DELAY_HOME = 2000;
+
+    static constexpr int ENCODER_PIN_A = 5;
+    static constexpr int ENCODER_PIN_B = 1;
+    static constexpr int ENCODER_SWITCH = 4;
+
+    static constexpr const char* MENU_OPTIONS[4] = {
+        "1. Contador",
+        "2. Cronometro",
+        "3. Brillo",
+        "4. Contraste"
+    };
 };
 
 #endif

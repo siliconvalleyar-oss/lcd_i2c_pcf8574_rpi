@@ -9,6 +9,8 @@
 #include <iomanip>
 #include <sstream>
 #include <ctime>
+#include <string>
+bool read_selector();
 
 volatile sig_atomic_t running = 1;
 
@@ -52,93 +54,133 @@ std::string currentTime() {
     return ss.str();
 }
 
-int main() {
-    std::signal(SIGINT, signalHandler);
-    std::signal(SIGTERM, signalHandler);
+// ============================================================
+// ESTRUCTURA DEL ENCODER (basado en la lógica de Marlin)
+// ============================================================
 
-    try {
-        setTerminalRaw(true);
+class RotaryEncoder {
+public:
+    RotaryEncoder() : old_pos(0), last_debounce_ms(0) {}
 
-        LCD lcd("/dev/i2c-1", 0x27);
-        lcd.init();
-        lcd.backlightOn();
-        lcd.displayOn();
-        lcd.cursorOff();
-        lcd.blinkOff();
-
-        char key = 0;
-        while (running) {
-            lcd.clear();
-            lcd.home();
-            lcd.writeString("=== LCD Menu ===");
-            lcd.setCursor(0, 1);
-            lcd.writeString("1. Contador");
-            lcd.setCursor(0, 2);
-            lcd.writeString("2. Hora");
-            lcd.setCursor(0, 3);
-            lcd.writeString("q. Salir");
-
-            while (running) {
-                if (waitForKey(key, 200)) {
-                    if (key == 'q' || key == 'Q') {
-                        running = 0;
-                        break;
-                    }
-                    if (key == '1') {
-                        lcd.clear();
-                        lcd.home();
-                        lcd.writeString("Contador:");
-                        int counter = 0;
-                        while (running) {
-                            lcd.setCursor(0, 1);
-                            lcd.writeString("                ");
-                            lcd.setCursor(0, 1);
-                            lcd.writeString(std::to_string(counter));
-                            counter++;
-                            if (waitForKey(key, 1000)) {
-                                if (key == 'q' || key == 'Q' || key == 27) {
-                                    running = 0;
-                                    break;
-                                }
-                            }
-                        }
-                        break;
-                    }
-                    if (key == '2') {
-                        lcd.clear();
-                        lcd.home();
-                        lcd.writeString("Hora actual:");
-                        while (running) {
-                            lcd.setCursor(0, 1);
-                            lcd.writeString("                ");
-                            lcd.setCursor(0, 1);
-                            lcd.writeString(currentTime());
-                            if (waitForKey(key, 1000)) {
-                                if (key == 'q' || key == 'Q' || key == 27) {
-                                    running = 0;
-                                    break;
-                                }
-                            }
-                        }
-                        break;
-                    }
-                }
+    int update(bool a, bool b) {
+        uint8_t pos = (a ^ b) | (a << 1);
+        int delta = 0;
+        auto now = std::chrono::steady_clock::now();
+        int elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() - last_debounce_ms;
+        if (elapsed_ms < 5) return 0;
+        if (pos != old_pos) {
+            delta = (pos - old_pos + 4 + 1) % 4 - 1;
+            if (delta == 2) delta = 0;
+            if (delta != 0) {
+                old_pos = pos;
+                last_debounce_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
+                return delta;
             }
         }
-
-        lcd.clear();
-        lcd.home();
-        lcd.writeString("Adios!");
-        std::this_thread::sleep_for(std::chrono::seconds(2));
-        lcd.backlightOff();
-        lcd.displayOff();
-        setTerminalRaw(false);
-
-    } catch (const std::exception& e) {
-        setTerminalRaw(false);
-        std::cerr << "Error: " << e.what() << std::endl;
-        return EXIT_FAILURE;
+        return 0;
     }
 
+    uint8_t get_old_pos() const { return old_pos; }
+
+private:
+    uint8_t old_pos;
+    int last_debounce_ms;
+};
+
+// Hardware read simulations (for debugging in this environment)
+bool read_gpio_a() {
+    static bool state = true;
+    static int c = 0;
+    if (c++ % 50 == 0) state = !state;
+    return state;
+}
+
+bool read_gpio_b() {
+    static bool state = true;
+    static int c = 0;
+    if (c++ % 73 == 0) state = !state;
+    return state;
+}
+
+bool read_gpio_sw() {
+    static bool p = false;
+    static int c = 0;
+    if (c++ % 200 == 0) p = !p;
+    return p;
+}
+
+void stable_delay(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+
+// ============================================================
+// FUNCIÓN PRINCIPAL - MENÚ CON ENCODER Y DEPURACIÓN
+// ============================================================
+
+int main() {
+    std::signal(SIGINT, [](int){ running=0; });
+    std::signal(SIGTERM, [](int){ running=0; });
+
+    RotaryEncoder encoder;
+    LCD lcd("/dev/i2c-1", 0x27);
+    lcd.init(); lcd.backlightOn(); lcd.displayOn(); lcd.cursorOff(); lcd.blinkOff();
+
+    int selected = 0; const int totalOptions = 5;
+    const char* mainOptions[5] = {"1. Contador","2. Hora","3. Cronometro","4. Brillo","5. Contraste"};
+    static bool backlightOn = true;
+    enum MenuState { MAIN, COUNTER, STOPWATCH, HOUR, BRIGHTNESS, CONTRAST };
+    MenuState currentMenu = MAIN;
+
+    auto drawMainMenu = [&]() {
+        lcd.clear();
+        for (int i = 0; i < totalOptions; i++) {
+            if (i == selected) lcd.writeString("> "); else lcd.writeString("  ");
+            lcd.writeString(mainOptions[i]); lcd.setCursor(0, i);
+        }
+    };
+
+    if (backlightOn) lcd.backlightOn(); else lcd.backlightOff();
+    drawMainMenu(); stable_delay(1000);
+
+    while (running) {
+        int direction = encoder.update(read_gpio_a(), read_gpio_b());
+        if (direction != 0) {
+            selected += direction;
+            if (selected < 0) selected = totalOptions - 1;
+            if (selected >= totalOptions) selected = 0;
+            #ifdef DEBUG_ENCODER
+            std::cout << "[ENCODER] Giro " << (direction > 0 ? "horario" : "antihorario") << std::endl;
+            #endif
+            drawMainMenu(); stable_delay(200);
+        }
+        if (!read_selector()) {
+            #ifdef DEBUG_ENCODER
+            std::cout << "[SELECTOR] Pulsador presionado" << std::endl;
+            #endif
+            stable_delay(50);
+            switch (currentMenu) {
+                case MAIN: currentMenu = (MenuState)(selected + 1); break;
+                case COUNTER: currentMenu = MAIN; selected = 0; drawMainMenu(); stable_delay(200); break;
+                case STOPWATCH: currentMenu = MAIN; selected = 0; drawMainMenu(); stable_delay(200); break;
+                case HOUR: {
+                    #ifdef DEBUG_ENCODER
+                    std::cout << "[HOUR] Mostrando hora..." << std::endl;
+                    #endif
+                    lcd.clear(); lcd.home(); lcd.writeString("Hora actual:"); lcd.setCursor(0,1); lcd.writeString(currentTime().c_str()); lcd.setCursor(0,2); lcd.writeString("Presione selector"); lcd.setCursor(0,3);
+                    stable_delay(1000);
+                    while (!read_selector() && running) stable_delay(20);
+                    stable_delay(200);
+                    lcd.clear(); currentMenu = MAIN; selected = 0; drawMainMenu();
+                    break;
+                }
+                case BRIGHTNESS: backlightOn = !backlightOn; if (backlightOn) lcd.backlightOn(); else lcd.backlightOff(); stable_delay(100); currentMenu = MAIN; selected = 0; drawMainMenu(); break;
+                case CONTRAST: currentMenu = MAIN; selected = 0; drawMainMenu(); stable_delay(200); break;
+            }
+            while (!read_selector() && running) stable_delay(20);
+            stable_delay(100);
+        }
+        stable_delay(20);
+    }
+
+    lcd.clear(); lcd.home(); lcd.writeString("Adios!"); stable_delay(2000); lcd.backlightOff(); lcd.displayOff();
     return EXIT_SUCCESS;
 }
+bool read_selector() { return read_gpio_sw(); }

@@ -1,0 +1,1 @@
+/usr/bin/c++  -O2 -Wall -Wextra CMakeFiles/encoder_rotativo.dir/src/main.cpp.o -o encoder_rotativo 
