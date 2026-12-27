@@ -80,7 +80,7 @@ def on_selector_release():
 # Conectar callbacks al encoder rotativo
 # Estos se disparan automaticamente al detectar flanco
 encoder.when_rotated_clockwise = on_clockwise
-encoder.when_rotated_counterclockwise = on_counterclockwise
+encoder.when_rotated_counter_clockwise = on_counterclockwise
 
 # Conectar callbacks al selector (pulsador)
 selector.when_pressed = on_selector_press
