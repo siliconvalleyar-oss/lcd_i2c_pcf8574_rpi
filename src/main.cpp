@@ -294,3 +294,59 @@ int main() {
 
     return EXIT_SUCCESS;
 }
+// ============================================================
+// CLASE ROTARY ENCODER (basado en la lógica de Marlin)
+// ============================================================
+
+class RotaryEncoder {
+public:
+    RotaryEncoder() : old_pos(0), last_debounce_ms(0) {}
+
+    int update(bool a, bool b) {
+        uint8_t pos = (a ^ b) | (a << 1);
+        int delta = 0;
+        auto now = std::chrono::steady_clock::now();
+        int elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() - last_debounce_ms;
+        if (elapsed_ms < 5) return 0;
+        if (pos != old_pos) {
+            delta = (pos - old_pos + 4 + 1) % 4 - 1;
+            if (delta == 2) delta = 0;
+            if (delta != 0) {
+                old_pos = pos;
+                last_debounce_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
+                return delta;
+            }
+        }
+        return 0;
+    }
+
+    uint8_t get_old_pos() const { return old_pos; }
+
+private:
+    uint8_t old_pos;
+    int last_debounce_ms;
+};
+
+// Lecturas simuladas de GPIO (para depuración)
+bool read_gpio_a() {
+    static bool state = true;
+    static int c = 0;
+    if (c++ % 50 == 0) state = !state;
+    return state;
+}
+
+bool read_gpio_b() {
+    static bool state = true;
+    static int c = 0;
+    if (c++ % 73 == 0) state = !state;
+    return state;
+}
+
+bool read_gpio_sw() {
+    static bool p = false;
+    static int c = 0;
+    if (c++ % 200 == 0) p = !p;
+    return p;
+}
+
+void stable_delay(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
