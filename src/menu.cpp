@@ -8,7 +8,7 @@ std::vector<std::string> Menu::items() const {
         case Page::Main:
             return {"1. Contador", "2. Hora", "3. Cronometro", "4. Brillo", "5. Contraste"};
         case Page::Counter:
-            return {editing_ ? "Gire y pulse OK" : "Ajustar valor", "Reiniciar", "Volver"};
+            return {editing_ ? "Girar y OK" : "Ajustar valor", "Reiniciar", "Volver"};
         case Page::Stopwatch:
             return {running_ ? "Pausar" : "Iniciar", "Reiniciar", "Volver"};
         case Page::Light:
@@ -121,8 +121,8 @@ Frame Menu::render(Clock::time_point now, const std::string& wallTime) const {
             break;
         case Page::Contrast:
             f[0] = "CONTRASTE";
-            f[1] = "Ajuste el tornillo";
-            f[2] = "del modulo I2C";
+            f[1] = "Ajuste con el";
+            f[2] = "potenciometro";
             firstRow = 3;
             break;
     }

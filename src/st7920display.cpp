@@ -182,8 +182,9 @@ void St7920Display::clear() {
 void St7920Display::setCursor(uint8_t col, uint8_t row) {
     static constexpr uint8_t DDRAM_BASE[4] = {0x80, 0x90, 0x88, 0x98};
     row &= 3;
-    col &= 0x0F;   // clamp a 16 columnas (ST7920 en modo texto)
-    sendCmd(DDRAM_BASE[row] | col);
+    col &= 0x0F;   // columna de caracter, 0..15
+    // Cada direccion DDRAM contiene 2 caracteres: col debe ser par.
+    sendCmd(DDRAM_BASE[row] | (col / 2));
 }
 
 void St7920Display::writeChar(char c) {

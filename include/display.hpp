@@ -19,6 +19,8 @@ public:
     virtual void displayOff() = 0;
     virtual int getWidth() const = 0;
     virtual int getHeight() const = 0;
+    // Caracteres que se deben escribir juntos, desde una columna multiplo de este valor.
+    virtual int getCellWidth() const { return 1; }
     virtual std::string getModel() const = 0;
 };
 

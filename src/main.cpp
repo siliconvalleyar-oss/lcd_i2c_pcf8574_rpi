@@ -36,16 +36,20 @@ std::string wallTime() {
     return buf;
 }
 
-// Escribe unicamente los caracteres que cambiaron.
+// Escribe unicamente las celdas que cambiaron. Una celda es 1 caracter en el
+// LCD I2C y 2 en el ST7920 (cada direccion de su DDRAM guarda un par).
 void update(Display& lcd, Frame& shown, const Frame& next) {
+    const size_t width = static_cast<size_t>(lcd.getWidth());
+    const size_t cell = static_cast<size_t>(lcd.getCellWidth());
     for (size_t row = 0; row < next.size(); ++row) {
-        size_t col = 0;
-        while (col < next[row].size()) {
-            if (next[row][col] == shown[row][col]) { ++col; continue; }
-            lcd.setCursor(static_cast<uint8_t>(col), static_cast<uint8_t>(row));
-            while (col < next[row].size() && next[row][col] != shown[row][col]) {
-                lcd.writeChar(next[row][col++]);
+        size_t cursor = width; // posicion del cursor aun desconocida
+        for (size_t col = 0; col < width; col += cell) {
+            if (next[row].compare(col, cell, shown[row], col, cell) == 0) continue;
+            if (col != cursor) {
+                lcd.setCursor(static_cast<uint8_t>(col), static_cast<uint8_t>(row));
             }
+            for (size_t i = 0; i < cell; ++i) lcd.writeChar(next[row][col + i]);
+            cursor = col + cell;
         }
     }
     shown = next;
@@ -61,25 +65,25 @@ int main() {
         std::unique_ptr<Display> display;
         bool display_initialized = false;
 
-#if USE_ST7920
-        try {
-            display = std::make_unique<St7920Display>();
-            display->init();
-            display_initialized = true;
-            std::cerr << "Display ST7920 inicializado" << '\n';
-        } catch (const std::exception& e) {
-            std::cerr << "Warning: ST7920 display init failed: " << e.what() << ". Display desactivado." << '\n';
+        if constexpr (USE_ST7920) {
+            try {
+                display = std::make_unique<St7920Display>();
+                display->init();
+                display_initialized = true;
+                std::cerr << "Display ST7920 inicializado" << '\n';
+            } catch (const std::exception& e) {
+                std::cerr << "Warning: ST7920 display init failed: " << e.what() << ". Display desactivado." << '\n';
+            }
+        } else {
+            try {
+                display = std::make_unique<I2cDisplay>(I2C_DEV, LCD_ADDR);
+                display->init();
+                display_initialized = true;
+                std::cerr << "Display I2C inicializado" << '\n';
+            } catch (const std::exception& e) {
+                std::cerr << "Warning: I2C display init failed: " << e.what() << ". Continuing without display." << '\n';
+            }
         }
-#else
-        try {
-            display = std::make_unique<I2cDisplay>(I2C_DEV, LCD_ADDR);
-            display->init();
-            display_initialized = true;
-            std::cerr << "Display I2C inicializado" << '\n';
-        } catch (const std::exception& e) {
-            std::cerr << "Warning: I2C display init failed: " << e.what() << ". Continuing without display." << '\n';
-        }
-#endif
 
         // Inicializar GPIO input de forma opcional
         std::unique_ptr<GpioInput> gpioInput;
@@ -92,11 +96,7 @@ int main() {
 
         Menu menu;
         Frame shown;
-        if (display_initialized) {
-            shown.fill(std::string(display->getWidth(), ' '));
-        } else {
-            shown.fill(std::string(20, ' '));
-        }
+        shown.fill(std::string(20, ' ')); // mismo largo que las lineas del menu
         bool light = display_initialized; // Solo backlight si display activo
 
         // Inicializar backlight solo si display está disponible
