@@ -1,14 +1,23 @@
 #!/usr/bin/env python3
 """
-Test mínimo ST7920 (LCD 128x64) en modo SERIE.
-- Chip: /dev/gpiochip0
-- CS   = GPIO 8   -> LCD pin 4 (RS/CS)
-- CLK  = GPIO 11  -> LCD pin 6 (EN/SCLK)
-- DATA = GPIO 10  -> LCD pin 5 (RW/SID)
-Requisito HW: PSB del módulo a GND (modo serie).
+Test ST7920 (LCD 128x64) en modo SERIE.
+
+Conexión física:
+    GPIO 8  -> LCD pin 4 (RS/CS)
+    GPIO 11 -> LCD pin 6 (EN/SCLK)
+    GPIO 10 -> LCD pin 5 (RW/SID)
+    PSB del módulo -> GND   (¡obligatorio para modo serie!)
+
+Uso:
+    python3 st7920.py                      # config por defecto: CS activo ALTO, 100 kHz
+    python3 st7920.py --cs-active-low      # CS activo BAJO (algunos módulos RepRap)
+    python3 st7920.py --slow               # T_HALF = 20 µs (~25 kHz), más lento
+    python3 st7920.py --init-graphic       # incluye 0x34/0x36 (extended/graphic mode)
+    python3 st7920.py --sweep              # barre CS-HIGH y CS-LOW automáticamente
 """
-import time
+import argparse
 import sys
+import time
 
 try:
     import gpiod
@@ -17,143 +26,202 @@ except ImportError:
     print("ERROR: falta gpiod v2. Instalar con 'pip install gpiod'")
     sys.exit(1)
 
-CHIP      = "/dev/gpiochip0"
-CS_GPIO   = 8
-CLK_GPIO  = 11
-DATA_GPIO = 10
+# ---------------------------------------------------------------------------
+# Configuración de pines (BCM)
+# ---------------------------------------------------------------------------
+CHIP       = "/dev/gpiochip0"
+CS_GPIO    = 8
+CLK_GPIO   = 11
+DATA_GPIO  = 10
 
-# Tiempo por semiciclo. 5 µs -> SCLK ~100 kHz nominal (muy seguro en Python)
-# Si aún no funciona, probar 10e-6 o 20e-6.
-T_HALF = 5e-6
+# Velocidades: T_HALF es la duración de cada semiciclo de SCLK.
+#   5 µs  -> SCLK nominal ~100 kHz (por defecto, seguro)
+#  10 µs  -> ~50 kHz
+#  20 µs  -> ~25 kHz (--slow)
+T_HALF_DEFAULT = 5e-6
+T_HALF_SLOW    = 20e-6
 
-# Polaridad de CS:
-#   True  -> CS activo BAJO (LOW durante transferencia) -- común en RepRap
-#   False -> CS activo ALTO (HIGH durante transferencia) -- datasheet ST7920
-# Si con True no se ve nada, cambiar a False y reintentar.
-CS_ACTIVE_LOW = True
+# Direcciones DDRAM del ST7920 en modo texto (4 filas × 16 columnas)
+DDRAM_BASE = (0x80, 0x90, 0x88, 0x98)
 
 
-def main():
+# ---------------------------------------------------------------------------
+# Driver
+# ---------------------------------------------------------------------------
+class ST7920:
+    def __init__(self, req, cs_gpio, clk_gpio, data_gpio,
+                 cs_active_low, t_half):
+        self.req       = req
+        self.cs_gpio   = cs_gpio
+        self.clk_gpio  = clk_gpio
+        self.data_gpio = data_gpio
+        self.cs_low    = cs_active_low
+        self.t_half    = t_half
+
+    # --- primitivas GPIO ---------------------------------------------------
+    def _cs(self, active: bool):
+        if self.cs_low:
+            v = Value.INACTIVE if active else Value.ACTIVE
+        else:
+            v = Value.ACTIVE if active else Value.INACTIVE
+        self.req.set_value(self.cs_gpio, v)
+
+    def _clk(self, v: bool):
+        self.req.set_value(self.clk_gpio,
+                           Value.ACTIVE if v else Value.INACTIVE)
+
+    def _data(self, v: bool):
+        self.req.set_value(self.data_gpio,
+                           Value.ACTIVE if v else Value.INACTIVE)
+
+    # --- bit-bang SPI ------------------------------------------------------
+    def _send_byte(self, b: int):
+        for i in range(7, -1, -1):
+            self._data((b >> i) & 1)
+            time.sleep(self.t_half)
+            self._clk(True)
+            time.sleep(self.t_half)
+            self._clk(False)
+            time.sleep(self.t_half)
+
+    def _send_frame(self, sync: int, payload: int):
+        # CS activo
+        self._cs(True)
+        time.sleep(self.t_half)
+        self._send_byte(sync)                     # 0xF8 = cmd, 0xFA = data
+        self._send_byte(payload & 0xF0)           # nibble alto
+        self._send_byte((payload << 4) & 0xF0)    # nibble bajo
+        time.sleep(self.t_half)
+        self._cs(False)
+        time.sleep(80e-6)                         # >= 72 µs entre ops
+
+    def cmd(self, c: int):
+        self._send_frame(0xF8, c)
+
+    def data(self, d: int):
+        self._send_frame(0xFA, d)
+
+    # --- API de alto nivel -------------------------------------------------
+    def init(self, extended: bool = False):
+        time.sleep(0.05)                # power-on > 40 ms
+        self.cmd(0x30); time.sleep(0.010)   # wake-up x3
+        self.cmd(0x30); time.sleep(0.0001)
+        self.cmd(0x30); time.sleep(0.0001)
+
+        if extended:
+            # Salir de modo texto, activar modo gráfico (algunos módulos lo piden)
+            self.cmd(0x34); time.sleep(0.0001)   # extended instruction set
+            self.cmd(0x36); time.sleep(0.0001)   # graphic display ON
+
+        self.cmd(0x0C); time.sleep(0.0001)   # display ON, cursor OFF
+        self.cmd(0x01); time.sleep(0.002)    # clear (>= 1.6 ms)
+        self.cmd(0x06); time.sleep(0.0001)   # entry mode: inc, no shift
+
+    def clear(self):
+        self.cmd(0x01)
+        time.sleep(0.002)
+
+    def set_cursor(self, col: int, row: int):
+        row &= 3
+        col &= 0x0F
+        self.cmd(DDRAM_BASE[row] | col)
+
+    def write_str(self, s: str):
+        for ch in s:
+            self.data(ord(ch) & 0xFF)
+
+
+# ---------------------------------------------------------------------------
+# Reserva de líneas
+# ---------------------------------------------------------------------------
+def request_gpio():
     cfg = {
-        CS_GPIO:   gpiod.LineSettings(direction=Direction.OUTPUT, output_value=Value.INACTIVE),
-        CLK_GPIO:  gpiod.LineSettings(direction=Direction.OUTPUT, output_value=Value.INACTIVE),
-        DATA_GPIO: gpiod.LineSettings(direction=Direction.OUTPUT, output_value=Value.INACTIVE),
+        CS_GPIO:   gpiod.LineSettings(direction=Direction.OUTPUT,
+                                      output_value=Value.INACTIVE),
+        CLK_GPIO:  gpiod.LineSettings(direction=Direction.OUTPUT,
+                                      output_value=Value.INACTIVE),
+        DATA_GPIO: gpiod.LineSettings(direction=Direction.OUTPUT,
+                                      output_value=Value.INACTIVE),
     }
-
     try:
-        req = gpiod.request_lines(CHIP, consumer="st7920-test", config=cfg)
+        return gpiod.request_lines(CHIP, consumer="st7920-test", config=cfg)
     except Exception as e:
         print(f"ERROR reservando GPIOs: {e}")
-        print("Causa probable: SPI0 habilitado reclamando GPIO 10/11.")
-        print("  ls /dev/spidev*                         (no debe listar nada)")
-        print("  gpioinfo | grep -E 'line\\s+(8|10|11):'")
+        print("Causa probable: SPI0 reclamando GPIO 8 (CS0). Soluciones:")
+        print("  a) añadir 'dtoverlay=spi0-0cs' a /boot/firmware/config.txt y reboot")
+        print("  b) o deshabilitar SPI0: 'dtparam=spi=off' y reboot")
+        print("  c) o mover CS a otro GPIO libre y editar CS_GPIO en este script")
+        print("Verificar con:  gpioinfo | grep -E 'line\\s+(8|10|11):'")
         sys.exit(1)
 
+
+# ---------------------------------------------------------------------------
+# Rutina de prueba para una configuración concreta
+# ---------------------------------------------------------------------------
+def run_test(req, cs_active_low: bool, t_half: float, extended_init: bool):
+    lcd = ST7920(req, CS_GPIO, CLK_GPIO, DATA_GPIO,
+                 cs_active_low=cs_active_low, t_half=t_half)
+
+    cs_str = "LOW" if cs_active_low else "HIGH"
+    print()
+    print("=" * 60)
+    print(f"  CS activo {cs_str:4s} | T_HALF = {t_half*1e6:.1f} µs "
+          f"(SCLK ~{1/(2*t_half)/1000:.0f} kHz) | init extended = {extended_init}")
+    print("=" * 60)
+
+    lcd.init(extended=extended_init)
+
+    lcd.set_cursor(0, 0); lcd.write_str("Hola ST7920!")
+    lcd.set_cursor(0, 1); lcd.write_str("Linea 2 OK")
+    lcd.set_cursor(0, 2); lcd.write_str("Linea 3 OK")
+    lcd.set_cursor(0, 3); lcd.write_str("Linea 4 OK")
+
+    print("  -> texto enviado. Mirar el LCD ahora.")
+
+
+# ---------------------------------------------------------------------------
+# main
+# ---------------------------------------------------------------------------
+def main():
+    ap = argparse.ArgumentParser(description="Test ST7920 serie")
+    ap.add_argument("--cs-active-low", action="store_true",
+                    help="CS activo BAJO (por defecto: activo ALTO, según datasheet)")
+    ap.add_argument("--slow", action="store_true",
+                    help="SCLK ~25 kHz (T_HALF = 20 µs)")
+    ap.add_argument("--init-graphic", action="store_true",
+                    help="incluye 0x34/0x36 (extended/graphic mode)")
+    ap.add_argument("--sweep", action="store_true",
+                    help="prueba las 4 combinaciones (CS LOW/HIGH × init normal/graphic)")
+    ap.add_argument("--hold", type=float, default=5.0,
+                    help="segundos que mantiene el texto en pantalla por prueba (def: 5)")
+    args = ap.parse_args()
+
+    t_half = T_HALF_SLOW if args.slow else T_HALF_DEFAULT
+
+    req = request_gpio()
     with req:
-        def cs(active):
-            if CS_ACTIVE_LOW:
-                v = Value.INACTIVE if active else Value.ACTIVE
-            else:
-                v = Value.ACTIVE if active else Value.INACTIVE
-            req.set_value(CS_GPIO, v)
-
-        def clk(v):
-            req.set_value(CLK_GPIO, Value.ACTIVE if v else Value.INACTIVE)
-
-        def data(v):
-            req.set_value(DATA_GPIO, Value.ACTIVE if v else Value.INACTIVE)
-
-        # --- Bit-bang SPI: MSB primero, CLK idle bajo ---
-        def send_byte(b):
-            for i in range(7, -1, -1):
-                data((b >> i) & 1)
-                time.sleep(T_HALF)
-                clk(True)
-                time.sleep(T_HALF)
-                clk(False)
-                time.sleep(T_HALF)
-
-        # --- Protocolo ST7920 serie: 3 bytes por operación ---
-        #   byte 0 = sync (0xF8 cmd / 0xFA data)
-        #   byte 1 = nibble alto del byte útil (bits 7..4)
-        #   byte 2 = nibble bajo del byte útil (bits 7..4)
-        def send_cmd(cmd):
-            cs(True)
-            time.sleep(T_HALF)
-            send_byte(0xF8)
-            send_byte(cmd & 0xF0)
-            send_byte((cmd << 4) & 0xF0)
-            time.sleep(T_HALF)
-            cs(False)
-            time.sleep(80e-6)                # >= 72 µs entre instrucciones
-
-        def send_data(d):
-            cs(True)
-            time.sleep(T_HALF)
-            send_byte(0xFA)
-            send_byte(d & 0xF0)
-            send_byte((d << 4) & 0xF0)
-            time.sleep(T_HALF)
-            cs(False)
-            time.sleep(80e-6)
-
-        # --- Secuencia de init (modo serie) ---
-        def init_display():
-            time.sleep(0.05)                       # >40 ms power-on
-            send_cmd(0x30); time.sleep(0.010)      # wake-up x3
-            send_cmd(0x30); time.sleep(0.0001)
-            send_cmd(0x30); time.sleep(0.0001)
-            send_cmd(0x0C); time.sleep(0.0001)     # display ON
-            send_cmd(0x01); time.sleep(0.002)      # clear (>= 1.6 ms)
-            send_cmd(0x06); time.sleep(0.0001)     # entry mode
-
-        # --- Direcciones DDRAM (16 columnas visibles) ---
-        BASE = (0x80, 0x90, 0x88, 0x98)
-
-        def set_cursor(col, row):
-            row = row & 3
-            col = col & 0x0F
-            send_cmd(BASE[row] | col)
-
-        def write_str(s):
-            for c in s:
-                send_data(ord(c) & 0xFF)
-
-        print(f"ST7920 test: CS=GPIO{CS_GPIO} "
-              f"({'active LOW' if CS_ACTIVE_LOW else 'active HIGH'}), "
-              f"CLK=GPIO{CLK_GPIO}, DATA=GPIO{DATA_GPIO}")
-        print(f"T_HALF={T_HALF*1e6:.1f} us -> SCLK nominal ~{1/(2*T_HALF)/1000:.0f} kHz")
-        print("Iniciando ST7920 ...")
-
-        init_display()
-
-        set_cursor(0, 0); write_str("Hola ST7920!")
-        set_cursor(0, 1); write_str("Linea 2 OK")
-        set_cursor(0, 2); write_str("Linea 3 OK")
-        set_cursor(0, 3); write_str("Linea 4 OK")
-
-        print("Listo. Deberías ver 4 líneas en el LCD.")
-        print()
-        print("Si NO se ve nada:")
-        print("  1) Confirmar PSB del módulo a GND (modo serie)")
-        print("  2) Confirmar cableado:")
-        print("       GPIO8  -> LCD pin 4 (RS/CS)")
-        print("       GPIO11 -> LCD pin 6 (EN/SCLK)")
-        print("       GPIO10 -> LCD pin 5 (RW/SID)")
-        print("  3) Confirmar que SPI0 está deshabilitado:")
-        print("       ls /dev/spidev*   -> no debe listar nada")
-        print("  4) Confirmar que los pines están reclamados por el script:")
-        print("       gpioinfo | grep -E 'line\\s+(8|10|11):'")
-        print("       Debe decir 'used by \"st7920-test\"'")
-        print("  5) Si sigue sin verse, cambiar CS_ACTIVE_LOW = False y reintentar")
-        print("     (el datasheet del ST7920 indica CS activo ALTO en modo serie)")
-        print("  6) Si tampoco, subir T_HALF a 10e-6 o 20e-6")
-        print("Ctrl+C para salir.")
-
-        try:
-            while True:
-                time.sleep(1)
-        except KeyboardInterrupt:
+        if args.sweep:
+            # Prueba las 4 combinaciones. Entre cada una, forzamos un reset
+            # (power-cycle lógico): enviamos 0x30 y limpiamos.
+            combos = [
+                (False, False),   # CS activo HIGH, init normal
+                (True,  False),   # CS activo LOW,  init normal
+                (False, True),    # CS activo HIGH, init extended
+                (True,  True),    # CS activo LOW,  init extended
+            ]
+            print("MODO SWEEP: se probarán 4 combinaciones. "
+                  "Mirá el LCD en cada paso y anotá en cuál aparece el texto.")
+            for cs_low, ext in combos:
+                run_test(req, cs_low, t_half, ext)
+                for _ in range(int(args.hold)):
+                    time.sleep(1)
+        else:
+            run_test(req, args.cs_active_low, t_half, args.init_graphic)
+            print(f"\nManteniendo {args.hold:.0f} s. Ctrl+C para salir.")
+            try:
+                time.sleep(args.hold)
+            except KeyboardInterrupt:
+                pass
             print("\nBye")
 
 
