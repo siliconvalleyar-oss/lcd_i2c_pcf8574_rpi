@@ -117,7 +117,6 @@ int main() {
     lcd.blinkOff();
 
     const int totalOptions = 5;
-    const int visibleRows  = 4;
     const char* mainOptions[5] = {
         "1. Contador",
         "2. Hora",

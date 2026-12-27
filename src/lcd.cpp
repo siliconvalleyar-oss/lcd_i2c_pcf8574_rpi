@@ -12,7 +12,8 @@ GPIO::GPIO(int pin) : pin_(pin), sysfsPath_("/sys/class/gpio/gpio" + std::to_str
     if (fd >= 0) {
         char buf[8];
         snprintf(buf, sizeof(buf), "%d", pin_);
-        write(fd, buf, strlen(buf));
+        ssize_t w1 = write(fd, buf, strlen(buf));
+    (void)w1;
         close(fd);
     }
     // Configurar resistores pull-up internos
@@ -25,7 +26,8 @@ void GPIO::setPullUp(bool enable) {
     int fd = open((sysfsPath_ + "/pullup").c_str(), O_WRONLY);
     if (fd >= 0) {
         char val = enable ? '1' : '0';
-        write(fd, &val, 1);
+        ssize_t w2 = write(fd, &val, 1);
+    (void)w2;
         close(fd);
     }
 }
