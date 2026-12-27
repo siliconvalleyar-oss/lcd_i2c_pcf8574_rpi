@@ -10,16 +10,16 @@ gpio11 es CLK  marron  EXP1 Pin físico  6
 
 
 ST7920
-pin 4 RS es CS  
-pin 5 RW DATA
-pin 6 EN SCLK
+pin 4 RS es CS   EXP1 Pin físico 7
+pin 5 RW DATA  EXP1 Pin físico 8
+pin 6 EN SCLK  EXP1 Pin físico  6
 
 
-Pin físico 6 (tu placa) = Pin lógico 5 (estándar) = SCLK
+Pin físico 6 (tu placa) = Pin lógico   (estándar) = SCLK
 
-Pin físico 7 (tu placa) = Pin lógico 4 (estándar) = CS
+Pin físico 7 (tu placa) = Pin lógico   (estándar) = CS
 
-Pin físico 8 (tu placa) = Pin lógico 3 (estándar) = SID (MOSI)
+Pin físico 8 (tu placa) = Pin lógico   (estándar) = SID (MOSI)
 
 
 # LCD HD44780 PCF8574 Driver
