@@ -29,10 +29,8 @@ counter = 0
 # Encoder rotativo usando GPIO 1 y GPIO 5
 # gpiozero RotaryEncoder detecta automaticamente el sentido
 # segun la conexion de los pines A y B
-encoder = RotaryEncoder(
-    pin=ENCODER_A,
-    pin_b=ENCODER_B,
-    # gpiozero activa pull-up interno por defecto en estos pines
+encoder = RotaryEncoder(ENCODER_A, ENCODER_B,
+    # gpiozero usa pull-up interno por defecto en estos pines
 )
 
 # Selector (pulsador) - activo LOW, pull-up interno explicito
