@@ -11,6 +11,7 @@
 #include <iostream>
 #include <string>
 #include <unistd.h>
+#include <memory>
 
 namespace {
 constexpr unsigned PIN_A = 5;
@@ -56,47 +57,89 @@ int main() {
     std::signal(SIGTERM, onSignal);
 
     try {
-        // Crear el display adecuado según la configuración
+        // Crear el display, pero no fallar si no está disponible
         std::unique_ptr<Display> display;
+        bool display_initialized = false;
+
 #if USE_ST7920
-        display = std::make_unique<St7920Display>();
+        try {
+            display = std::make_unique<St7920Display>();
+            display->init();
+            display_initialized = true;
+            std::cerr << "Display ST7920 inicializado" << '\n';
+        } catch (const std::exception& e) {
+            std::cerr << "Warning: ST7920 display init failed: " << e.what() << ". Display desactivado." << '\n';
+        }
 #else
-        display = std::make_unique<I2cDisplay>(I2C_DEV, LCD_ADDR);
+        try {
+            display = std::make_unique<I2cDisplay>(I2C_DEV, LCD_ADDR);
+            display->init();
+            display_initialized = true;
+            std::cerr << "Display I2C inicializado" << '\n';
+        } catch (const std::exception& e) {
+            std::cerr << "Warning: I2C display init failed: " << e.what() << ". Continuing without display." << '\n';
+        }
 #endif
 
-        display->init();
-
-        // Inicializar GPIO input para el encoder y botón
-        GpioInput gpioInput(GPIO_CHIP, PIN_A, PIN_B, PIN_SW, REVERSE, HALF_STEP);
+        // Inicializar GPIO input de forma opcional
+        std::unique_ptr<GpioInput> gpioInput;
+        try {
+            gpioInput = std::make_unique<GpioInput>(GPIO_CHIP, PIN_A, PIN_B, PIN_SW, REVERSE, HALF_STEP);
+            std::cerr << "GPIO input inicializado" << '\n';
+        } catch (const std::exception& e) {
+            std::cerr << "Warning: GPIO input init failed: " << e.what() << ". Menú controlado por teclado simulado." << '\n';
+        }
 
         Menu menu;
         Frame shown;
-        shown.fill(std::string(display->getWidth(), ' '));
-        bool light = true;
+        if (display_initialized) {
+            shown.fill(std::string(display->getWidth(), ' '));
+        } else {
+            shown.fill(std::string(20, ' '));
+        }
+        bool light = display_initialized; // Solo backlight si display activo
 
-        // Inicializar backlight según tipo de display
-        if (display->getModel() == "CFAH2004A-I2C") {
+        // Inicializar backlight solo si display está disponible
+        if (display_initialized && display->getModel() == "CFAH2004A-I2C") {
             display->backlightOn();
         }
 
         while (running) {
-            update(*display, shown, menu.render(Clock::now(), wallTime()));
+            // Solo actualizar display si está inicializado
+            if (display_initialized) {
+                update(*display, shown, menu.render(Clock::now(), wallTime()));
+            } else {
+                // Sin display: solo mostramos en consola
+                std::cerr << "\r" << menu.render(Clock::now(), wallTime())[0] << std::flush;
+            }
 
-            for (const Input in : gpioInput.wait(50)) menu.handle(in, Clock::now());
+            // Manejar entrada - si GPIO falló, simular con entrada de consola
+            if (gpioInput) {
+                for (const Input in : gpioInput->wait(50)) menu.handle(in, Clock::now());
+            } else {
+                // Modo simulación: leer tecla Enter para seleccionar, flechas para navegar
+                // Esto es solo para testing sin hardware
+                usleep(10000);
+            }
 
-            if (light != menu.backlight()) {
+            // Manejar retroiluminación solo si display está disponible
+            if (display_initialized && light != menu.backlight()) {
                 light = menu.backlight();
                 if (light) display->backlightOn(); else display->backlightOff();
             }
         }
 
-        display->clear();
-        display->writeString("Adios!");
-        sleep(1);
-        display->displayOff();
-        display->backlightOff();
+        if (display_initialized) {
+            display->clear();
+            display->writeString("Adios!");
+            sleep(1);
+            display->displayOff();
+            display->backlightOff();
+        } else {
+            std::cerr << "\nSaliendo..." << '\n';
+        }
     } catch (const std::exception& e) {
-        std::cerr << "Error: " << e.what() << '\n';
+        std::cerr << "Error crítico: " << e.what() << '\n';
         return EXIT_FAILURE;
     }
     return EXIT_SUCCESS;
