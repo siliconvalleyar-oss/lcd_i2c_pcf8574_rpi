@@ -5,15 +5,17 @@
 #include <cstdint>
 #include <string>
 
-// Configuración por defecto de GPIO (BCM numbering).
-// Advertencia: GPIO 9=CLK, 10=DATA, 11=CS pueden entrar en conflicto
-// con el controlador SPI0 de Raspberry Pi. Si SPI0 está habilitado
-// (raspi-config o dtparam=spi=on), se recomienda usar GPIO alternativos
-// como 5, 6, 13 o verificar el pinmux.
+// Configuración por defecto de GPIO (BCM numbering) SEGÚN CONFIGURACIÓN DEL USUARIO:
+//   GPIO 10 = DATA
+//   GPIO 11 = SCLK (CLK)
+//   GPIO 8  = CS (Chip Select)
+// Advertencia: GPIO 8, 9, 10, 11 son los pines estándar SPI0 de Raspberry Pi.
+// Si SPI0 está habilitado en raspi-config, es posible que haya conflictos.
+// Se recomienda verificar que el driver SPI0 esté deshabilitado o usar GPIO alternativos.
 static constexpr const char* DEFAULT_CHIP = "/dev/gpiochip0";
-static constexpr unsigned DEFAULT_CS_PIO = 11;   // Chip Select
-static constexpr unsigned DEFAULT_CLK_PIO = 11;  // Clock
-static constexpr unsigned DEFAULT_DATA_PIO = 10; // Data/MOSI
+static constexpr unsigned DEFAULT_CS_PIO = 8;    // Chip Select - GPIO 8
+static constexpr unsigned DEFAULT_CLK_PIO = 11;  // Clock   - GPIO 11 (SCLK)
+static constexpr unsigned DEFAULT_DATA_PIO = 10; // Data       - GPIO 10
 
 class St7920Display : public Display {
 public:
