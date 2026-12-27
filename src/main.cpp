@@ -126,7 +126,7 @@ int main() {
         int selected = 0;
         const int totalOptions = 5;
 
-        // Opciones principales CON "Hora" incluida
+        // Las 5 opciones del menú principal
         const char* mainOptions[5] = {
             "1. Contador",
             "2. Hora",
@@ -207,14 +207,23 @@ int main() {
                         {
                             lcd.clear();
                             lcd.home();
+                            // Mostrar en la primera línea
                             lcd.writeString("Hora actual:");
                             lcd.setCursor(0, 1);
+                            // Mostrar hora en la segunda línea
                             lcd.writeString(currentTime().c_str());
+                            // Tercera línea con instrucción
+                            lcd.setCursor(0, 2);
+                            lcd.writeString("Presione selector");
+                            // Cuarta línea vacía o mensaje
+                            lcd.setCursor(0, 3);
                             // Esperar switch para volver
                             while (encoder.isSwitchPressed() && running) {
                                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
                             }
-                            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+                            // Limpiar y regresar al menú principal
+                            lcd.clear();
                             currentMenu = MAIN;
                             selected = 0;
                             drawMainMenu();
