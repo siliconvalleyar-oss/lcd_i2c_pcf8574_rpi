@@ -1,7 +1,9 @@
 
 
 gpio10 mo -> EXP1 Pin 8 Mi naranja
+
 gpio9 mi -> EXP1 Pin 7 CS  amarillo
+
 gpio11 clk->  EXP1 Pin 6 sclk marron ok
 
 gpio10 es DATA naranja  EXP1 Pin físico 8
@@ -12,7 +14,7 @@ gpio11 es CLK  marron  EXP1 Pin físico  6
 ST7920
 pin 4 RS es CS   EXP1 Pin físico 7
 pin 5 RW DATA  EXP1 Pin físico 8
-pin 6 EN SCLK  EXP1 Pin físico  6
+pin 6 EN es SCLK  EXP1 Pin físico  6
 
 
 Pin físico 6 (tu placa) = Pin lógico   (estándar) = SCLK

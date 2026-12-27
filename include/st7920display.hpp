@@ -5,20 +5,22 @@
 #include <cstdint>
 #include <string>
 
+// Configuración por defecto de GPIO (BCM numbering).
+// Advertencia: GPIO 9=CLK, 10=DATA, 11=CS pueden entrar en conflicto
+// con el controlador SPI0 de Raspberry Pi. Si SPI0 está habilitado
+// (raspi-config o dtparam=spi=on), se recomienda usar GPIO alternativos
+// como 5, 6, 13 o verificar el pinmux.
+static constexpr const char* DEFAULT_CHIP = "/dev/gpiochip0";
+static constexpr unsigned DEFAULT_CS_PIO = 11;   // Chip Select
+static constexpr unsigned DEFAULT_CLK_PIO = 11;  // Clock
+static constexpr unsigned DEFAULT_DATA_PIO = 10; // Data/MOSI
+
 class St7920Display : public Display {
 public:
-    // Números de línea GPIO por defecto (BCM): 9=CS, 11=CLK, 10=DATA
-    // Según conexión física: pin PSB a GND para modo serie
-    static constexpr const char* DEFAULT_CHIP = "/dev/gpiochip0";
-    static constexpr unsigned DEFAULT_CS = 9;      // Chip Select
-    static constexpr unsigned DEFAULT_CLK = 11;    // Clock
-    static constexpr unsigned DEFAULT_DATA = 10;   // Data/MOSI
-
-    // Constructor con GPIO opcionales
     St7920Display(const char* chip = DEFAULT_CHIP,
-                  unsigned cs = DEFAULT_CS,
-                  unsigned clk = DEFAULT_CLK,
-                  unsigned data = DEFAULT_DATA);
+                  unsigned cs = DEFAULT_CS_PIO,
+                  unsigned clk = DEFAULT_CLK_PIO,
+                  unsigned data = DEFAULT_DATA_PIO);
     virtual ~St7920Display();
 
     // Estado del display
@@ -37,19 +39,36 @@ public:
     void displayOff() override;
 
 private:
-    // Números de GPIO y file descriptor - order importan para advertencias
+    // --- Members GPIO ---
     int gpioFd_ = -1;
-    unsigned cs_line_ = DEFAULT_CS;
-    unsigned clk_line_ = DEFAULT_CLK;
-    unsigned data_line_ = DEFAULT_DATA;
+    unsigned cs_line_ = DEFAULT_CS_PIO;
+    unsigned clk_line_ = DEFAULT_CLK_PIO;
+    unsigned data_line_ = DEFAULT_DATA_PIO;
     const char* chip_name_ = DEFAULT_CHIP;
 
-    // Métodos privados
+    // --- Métodos privados de GPIO ---
     bool initGpio(const char* chip, unsigned cs, unsigned clk, unsigned data);
-    void writeLine(unsigned offset, bool value);
-    void sendByte(uint8_t b);
+    void writeAll(bool cs, bool clk, bool data);
+    void setCs(bool state);
+    void setClk(bool state);
+    void setData(bool state);
+
+    // --- Protocolo de envío de bytes ---
+    // Cada comando/dato son 3 bytes en modo serie ST7920:
+    //   Byte 0: sync (0xF8=comando, 0xFA=dato)
+    //   Byte 1: nibble alto (4 bits en bits 7..4)
+    //   Byte 2: nibble bajo (4 bits en bits 7..4)
+    void sendByte(uint8_t b);        // Envía 8 bits LSB-first con pulsos CLK
+    void sendSyncByte(uint8_t sync); // Llama a sendByte con el byte de sync
+    void sendNibble(uint8_t nibble); // Envía 4 pulsos CLK para un nibble
     void sendCommand(uint8_t cmd);
     void sendData(uint8_t data);
+
+    // --- Métodos de inicialización y control ---
+    void commandList();  // secuencia de 3x 0x30, 0x0C, 0x01, 0x06
+
+    // --- Utilidades ---
+    void delayUs(uint32_t us);
 };
 
 #endif // ST7920DISPLAY_HPP
