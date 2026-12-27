@@ -47,7 +47,7 @@ SELECTOR  = 4
 
 # gpiozero emite 1 evento por transición (4 por detente).
 # Acumular 4 -> 1 evento por detente.
-TRANSITIONS_PER_DETENT = 4
+TRANSITIONS_PER_DETENT = 2
 
 DEBOUNCE_SELECTOR = 0.05
 
