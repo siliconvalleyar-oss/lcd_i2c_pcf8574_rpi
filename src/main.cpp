@@ -126,15 +126,20 @@ int main() {
         int selected = 0;
         const int totalOptions = 4;
 
-        auto drawMenu = [&]() {
-            lcd.clear();
+        // Opciones principales
+        const char* mainOptions[4] = {
+            "1. Contador",
+            "2. Cronometro",
+            "3. Brillo",
+            "4. Contraste"
+        };
 
-            const char* options[4] = {
-                "1. Contador",
-                "2. Cronometro",
-                "3. Brillo",
-                "4. Contraste"
-            };
+        // Estado para saber qué menú estamos viendo
+        enum MenuState { MAIN, COUNTER, STOPWATCH, BRIGHTNESS, CONTRAST };
+        MenuState currentMenu = MAIN;
+
+        auto drawMainMenu = [&]() {
+            lcd.clear();
 
             for (int i = 0; i < totalOptions; i++) {
                 if (i == selected) {
@@ -142,12 +147,12 @@ int main() {
                 } else {
                     lcd.writeString("  ");
                 }
-                lcd.writeString(options[i]);
+                lcd.writeString(mainOptions[i]);
                 lcd.setCursor(0, i);
             }
         };
 
-        drawMenu();
+        drawMainMenu();
 
         while (running) {
             int direction = encoder.readDirection();
@@ -155,106 +160,66 @@ int main() {
                 selected += direction;
                 if (selected < 0) selected = totalOptions - 1;
                 if (selected >= totalOptions) selected = 0;
-                drawMenu();
+                drawMainMenu();
                 std::this_thread::sleep_for(std::chrono::milliseconds(200));
             }
 
+            // Manejar entrada del switch en cada menú
             if (encoder.isSwitchPressed()) {
-                lcd.clear();
-                lcd.home();
-                lcd.writeString("Opcion seleccionada:");
-                lcd.setCursor(0, 1);
-                const char* options[4] = {
-                    "1. Contador",
-                    "2. Cronometro",
-                    "3. Brillo",
-                    "4. Contraste"
-                };
-                lcd.writeString(options[selected]);
-                std::this_thread::sleep_for(std::chrono::milliseconds(800));
+                // Pequeño debounce
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
-                switch (selected) {
-                    case 0:
-                        {
-                            lcd.clear();
-                            lcd.home();
-                            lcd.writeString("Contador:");
-                            int counter = 0;
-                            while (running) {
-                                lcd.setCursor(0, 1);
-                                lcd.writeString("                ");
-                                lcd.setCursor(0, 1);
-                                lcd.writeString(std::to_string(counter));
-                                counter++;
-                                char key = 0;
-                                if (waitForKey(key, 100)) {
-                                    if (key == 'q' || key == 'Q' || key == 27) {
-                                        running = 0;
-                                        break;
-                                    }
-                                }
-                            }
-                            break;
-                        }
-                    case 1:
-                        {
-                            lcd.clear();
-                            lcd.home();
-                            lcd.writeString("Cronometro:");
-                            int seconds = 0;
-                            while (running) {
-                                lcd.setCursor(0, 1);
-                                lcd.writeString("                ");
-                                int mins = seconds / 60;
-                                int secs = seconds % 60;
-                                char timeBuf[16];
-                                snprintf(timeBuf, sizeof(timeBuf), "%1d:%02d", mins, secs);
-                                lcd.setCursor(0, 1);
-                                lcd.writeString(timeBuf);
-                                seconds++;
-                                char key = 0;
-                                if (waitForKey(key, 100)) {
-                                    if (key == 'q' || key == 'Q' || key == 27) {
-                                        running = 0;
-                                        break;
-                                    }
-                                }
-                            }
-                            break;
-                        }
-                    case 2:
-                        {
-                            lcd.clear();
-                            lcd.home();
-                            lcd.writeString("Brillo: Medio");
-                            lcd.setCursor(0, 1);
-                            lcd.writeString("Presione switch para cambiar");
-                            lcd.backlightOn();
-                            std::this_thread::sleep_for(std::chrono::milliseconds(300));
-                            lcd.backlightOff();
-                            std::this_thread::sleep_for(std::chrono::milliseconds(300));
-                            break;
-                        }
-                    case 3:
-                        {
-                            lcd.clear();
-                            lcd.home();
-                            lcd.writeString("Contraste: Ajuste");
-                            lcd.setCursor(0, 1);
-                            lcd.writeString("Presione switch para cambiar");
-                            std::this_thread::sleep_for(std::chrono::milliseconds(800));
-                            break;
-                        }
+                switch (currentMenu) {
+                    case MAIN:
+                        // Entrar al menú seleccionado
+                        currentMenu = (MenuState)(selected + 1); // 1=COUNTER, 2=STOPWATCH, 3=BRIGHTNESS, 4=CONTRAST
+                        break;
+
+                    case COUNTER:
+                        // Salir del contador al presionar switch
+                        currentMenu = MAIN;
+                        selected = 0;
+                        drawMainMenu();
+                        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                        break;
+
+                    case STOPWATCH:
+                        // Detener cronómetro y volver
+                        currentMenu = MAIN;
+                        selected = 0;
+                        drawMainMenu();
+                        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                        break;
+
+                    case BRIGHTNESS:
+                        // Alternar brillo y volver
+                        lcd.backlightOn();
+                        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+                        lcd.backlightOff();
+                        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+                        currentMenu = MAIN;
+                        selected = 0;
+                        drawMainMenu();
+                        break;
+
+                    case CONTRAST:
+                        // Volver del contraste
+                        currentMenu = MAIN;
+                        selected = 0;
+                        drawMainMenu();
+                        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                        break;
                 }
+
                 // Esperar hasta que se suelte el switch
                 while (encoder.isSwitchPressed() && running) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
                 }
-                std::this_thread::sleep_for(std::chrono::milliseconds(150));
-                drawMenu();
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
             }
 
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            // Pequeña pausa para estabilidad - SIN redibujado constante
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
 
         lcd.clear();
