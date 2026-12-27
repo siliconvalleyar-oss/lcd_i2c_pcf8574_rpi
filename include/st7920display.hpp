@@ -5,13 +5,13 @@
 #include <cstdint>
 #include <string>
 
-// Configuración por defecto de GPIO (BCM numbering) SEGÚN CONFIGURACIÓN DEL USUARIO:
+// Configuración por defecto de GPIO (BCM numbering).
+// Conectado tal como especifica el usuario:
 //   GPIO 10 = DATA
 //   GPIO 11 = SCLK (CLK)
 //   GPIO 8  = CS (Chip Select)
 // Advertencia: GPIO 8, 9, 10, 11 son los pines estándar SPI0 de Raspberry Pi.
-// Si SPI0 está habilitado en raspi-config, es posible que haya conflictos.
-// Se recomienda verificar que el driver SPI0 esté deshabilitado o usar GPIO alternativos.
+// Si SPI0 está habilitado (raspi-config o dtparam=spi=on), puede haber conflictos.
 static constexpr const char* DEFAULT_CHIP = "/dev/gpiochip0";
 static constexpr unsigned DEFAULT_CS_PIO = 8;    // Chip Select - GPIO 8
 static constexpr unsigned DEFAULT_CLK_PIO = 11;  // Clock   - GPIO 11 (SCLK)
@@ -25,7 +25,6 @@ public:
                   unsigned data = DEFAULT_DATA_PIO);
     virtual ~St7920Display();
 
-    // Estado del display
     int getWidth() const override { return 128; }
     int getHeight() const override { return 64; }
     std::string getModel() const override { return "ST7920-128x64"; }
@@ -41,12 +40,20 @@ public:
     void displayOff() override;
 
 private:
-    // --- Members GPIO ---
     int gpioFd_ = -1;
     unsigned cs_line_ = DEFAULT_CS_PIO;
     unsigned clk_line_ = DEFAULT_CLK_PIO;
     unsigned data_line_ = DEFAULT_DATA_PIO;
     const char* chip_name_ = DEFAULT_CHIP;
+
+    // Control de polaridad de CS: True = CS activo BAJO (LOW), False = CS activo ALTO (HIGH)
+    // Por defecto False (activo HIGH), igual que el script Python por defecto (CS_ACTIVE_LOW = False)
+    // Si la pantalla no muestra nada, probar con cs_active_low_ = True
+    bool cs_active_low_ = false;
+
+    // Delay base en microsegundos: el script Python usa 5 µs (T_HALF = 5e-6)
+    // Para SCLK nominal ~100 kHz. Si no funciona, probar 10 o 20 µs.
+    static constexpr uint32_t T_HALF_US = 5;
 
     // --- Métodos privados de GPIO ---
     bool initGpio(const char* chip, unsigned cs, unsigned clk, unsigned data);
@@ -55,19 +62,16 @@ private:
     void setClk(bool state);
     void setData(bool state);
 
-    // --- Protocolo de envío de bytes ---
-    // Cada comando/dato son 3 bytes en modo serie ST7920:
-    //   Byte 0: sync (0xF8=comando, 0xFA=dato)
-    //   Byte 1: nibble alto (4 bits en bits 7..4)
-    //   Byte 2: nibble bajo (4 bits en bits 7..4)
-    void sendByte(uint8_t b);        // Envía 8 bits LSB-first con pulsos CLK
-    void sendSyncByte(uint8_t sync); // Llama a sendByte con el byte de sync
-    void sendNibble(uint8_t nibble); // Envía 4 pulsos CLK para un nibble
-    void sendCommand(uint8_t cmd);
-    void sendData(uint8_t data);
-
-    // --- Métodos de inicialización y control ---
-    void commandList();  // secuencia de 3x 0x30, 0x0C, 0x01, 0x06
+    // --- Protocolo ST7920 modo serie idéntico al script Python ---
+    // Cada comando/dato son 3 bytes (24 bits):
+    //   Byte 0: sync (0xF8 para COMANDO, 0xFA para DATO)
+    //   Byte 1: nibble alto del byte útil (bits 7..4)
+    //   Byte 2: nibble bajo del byte útil (bits 7..4)
+    // Order: MSB first (bit 7 primero), igual que el script Python
+    void sendByteMSBfirst(uint8_t b);  // Envía 8 bits MSB first con delay T_HALF
+    void sendFrame(uint8_t sync, uint8_t payload);  // 3 bytes: sync + 2 nibles + sleep(80us)
+    void sendCmd(uint8_t payload);  // Llama a sendFrame(0xF8, payload) - incluye sleep(80us) interno
+    void sendData(uint8_t payload);  // Llama a sendFrame(0xFA, payload) - incluye sleep(80us) interno
 
     // --- Utilidades ---
     void delayUs(uint32_t us);
