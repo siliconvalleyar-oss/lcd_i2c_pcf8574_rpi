@@ -134,6 +134,9 @@ int main() {
             "4. Contraste"
         };
 
+        // Estado para el backlight del display
+        static bool backlightOn = true;  // Control persistente del brillo
+
         // Estado para saber qué menú estamos viendo
         enum MenuState { MAIN, COUNTER, STOPWATCH, BRIGHTNESS, CONTRAST };
         MenuState currentMenu = MAIN;
@@ -151,6 +154,13 @@ int main() {
                 lcd.setCursor(0, i);
             }
         };
+
+        // Asegurar estado inicial de backlight
+        if (backlightOn) {
+            lcd.backlightOn();
+        } else {
+            lcd.backlightOff();
+        }
 
         drawMainMenu();
 
@@ -192,11 +202,14 @@ int main() {
                         break;
 
                     case BRIGHTNESS:
-                        // Alternar brillo y volver
-                        lcd.backlightOn();
-                        std::this_thread::sleep_for(std::chrono::milliseconds(300));
-                        lcd.backlightOff();
-                        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+                        // Alternar brillo persistentemente
+                        backlightOn = !backlightOn;
+                        if (backlightOn) {
+                            lcd.backlightOn();
+                        } else {
+                            lcd.backlightOff();
+                        }
+                        std::this_thread::sleep_for(std::chrono::milliseconds(100));
                         currentMenu = MAIN;
                         selected = 0;
                         drawMainMenu();
