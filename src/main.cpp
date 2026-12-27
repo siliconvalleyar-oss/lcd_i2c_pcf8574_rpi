@@ -70,21 +70,18 @@ public:
         bool stateB = gpioB_->read();
 
         if (stateA != lastStateA_ || stateB != lastStateB_) {
-            // Determinar dirección por el orden de los cambios del encoder cuadrado
             int delta = 0;
             if (stateA != lastStateA_) {
-                // Cambio en A
                 if (stateA != stateB) {
-                    delta = 1; // Un sentido (ej. izquierda a derecha)
+                    delta = 1;
                 } else {
-                    delta = -1; // Otro sentido (derecha a izquierda)
+                    delta = -1;
                 }
             } else if (stateB != lastStateB_) {
-                // Cambio en B
                 if (stateA != stateB) {
-                    delta = -1; // Sentido inverso
+                    delta = -1;
                 } else {
-                    delta = 1; // Sentido directo
+                    delta = 1;
                 }
             }
 
@@ -127,49 +124,60 @@ int main() {
         lcd.blinkOff();
 
         int selected = 0;
-        const int totalOptions = 5;
+        const int totalOptions = 4;
 
-        while (running) {
+        auto drawMenu = [&]() {
             lcd.clear();
             lcd.home();
             lcd.writeString("=== Menu LCD ===");
             lcd.setCursor(0, 1);
 
-            // Mostrar menú con flecha de navegación
+            const char* options[4] = {
+                "1. Contador",
+                "2. Cronometro",
+                "3. Brillo",
+                "4. Contraste"
+            };
+
             for (int i = 0; i < totalOptions; i++) {
                 if (i == selected) {
                     lcd.writeString("> ");
                 } else {
                     lcd.writeString("  ");
                 }
-                lcd.writeString(LCD::getMenuOptions()[i]);
+                lcd.writeString(options[i]);
                 lcd.setCursor(0, i + 2);
             }
+        };
 
-            // Leer encoder
+        drawMenu();
+
+        while (running) {
             int direction = encoder.readDirection();
             if (direction != 0) {
                 selected += direction;
                 if (selected < 0) selected = totalOptions - 1;
                 if (selected >= totalOptions) selected = 0;
-                // Pequeña debounce
+                drawMenu();
                 std::this_thread::sleep_for(std::chrono::milliseconds(200));
             }
 
-            // Leer switch del encoder
             if (encoder.isSwitchPressed()) {
-                // Opción seleccionada
                 lcd.clear();
                 lcd.home();
                 lcd.writeString("Opcion seleccionada:");
                 lcd.setCursor(0, 1);
-                lcd.writeString(LCD::getMenuOptions()[selected]);
-                std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+                const char* options[4] = {
+                    "1. Contador",
+                    "2. Cronometro",
+                    "3. Brillo",
+                    "4. Contraste"
+                };
+                lcd.writeString(options[selected]);
+                std::this_thread::sleep_for(std::chrono::milliseconds(800));
 
-                // Ejecutar la opción seleccionada
                 switch (selected) {
                     case 0:
-                        // Contador
                         {
                             lcd.clear();
                             lcd.home();
@@ -182,7 +190,7 @@ int main() {
                                 lcd.writeString(std::to_string(counter));
                                 counter++;
                                 char key = 0;
-                                if (waitForKey(key, 1000)) {
+                                if (waitForKey(key, 100)) {
                                     if (key == 'q' || key == 'Q' || key == 27) {
                                         running = 0;
                                         break;
@@ -192,7 +200,6 @@ int main() {
                             break;
                         }
                     case 1:
-                        // Cronómetro
                         {
                             lcd.clear();
                             lcd.home();
@@ -203,9 +210,9 @@ int main() {
                                 lcd.writeString("                ");
                                 int mins = seconds / 60;
                                 int secs = seconds % 60;
-                                lcd.setCursor(0, 1);
                                 char timeBuf[16];
                                 snprintf(timeBuf, sizeof(timeBuf), "%1d:%02d", mins, secs);
+                                lcd.setCursor(0, 1);
                                 lcd.writeString(timeBuf);
                                 seconds++;
                                 char key = 0;
@@ -219,42 +226,26 @@ int main() {
                             break;
                         }
                     case 2:
-                        // Brillo
                         {
                             lcd.clear();
                             lcd.home();
                             lcd.writeString("Brillo: Medio");
                             lcd.setCursor(0, 1);
                             lcd.writeString("Presione switch para cambiar");
-                            // Toggle backlight
                             lcd.backlightOn();
-                            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                            std::this_thread::sleep_for(std::chrono::milliseconds(300));
                             lcd.backlightOff();
-                            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                            std::this_thread::sleep_for(std::chrono::milliseconds(300));
                             break;
                         }
                     case 3:
-                        // Contraste
                         {
                             lcd.clear();
                             lcd.home();
                             lcd.writeString("Contraste: Ajuste");
                             lcd.setCursor(0, 1);
                             lcd.writeString("Presione switch para cambiar");
-                            std::this_thread::sleep_for(std::chrono::milliseconds(1000));
-                            break;
-                        }
-                    case 4:
-                        // Información
-                        {
-                            lcd.clear();
-                            lcd.home();
-                            lcd.writeString("Informacion del sistema");
-                            lcd.setCursor(0, 1);
-                            lcd.writeString("LCD I2C PCF8574");
-                            lcd.setCursor(0, 2);
-                            lcd.writeString("Rotary Encoder 1V3");
-                            std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+                            std::this_thread::sleep_for(std::chrono::milliseconds(800));
                             break;
                         }
                 }
@@ -262,12 +253,11 @@ int main() {
                 while (encoder.isSwitchPressed() && running) {
                     std::this_thread::sleep_for(std::chrono::milliseconds(50));
                 }
-                // Pequeña pausa después de seleccionar
-                std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                std::this_thread::sleep_for(std::chrono::milliseconds(150));
+                drawMenu();
             }
 
-            // Pequeña pausa para estabilidad
-            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
 
         lcd.clear();
