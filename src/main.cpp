@@ -124,21 +124,22 @@ int main() {
         lcd.blinkOff();
 
         int selected = 0;
-        const int totalOptions = 4;
+        const int totalOptions = 5;
 
-        // Opciones principales
-        const char* mainOptions[4] = {
+        // Opciones principales CON "Hora" incluida
+        const char* mainOptions[5] = {
             "1. Contador",
-            "2. Cronometro",
-            "3. Brillo",
-            "4. Contraste"
+            "2. Hora",
+            "3. Cronometro",
+            "4. Brillo",
+            "5. Contraste"
         };
 
         // Estado para el backlight del display
-        static bool backlightOn = true;  // Control persistente del brillo
+        static bool backlightOn = true;
 
         // Estado para saber qué menú estamos viendo
-        enum MenuState { MAIN, COUNTER, STOPWATCH, BRIGHTNESS, CONTRAST };
+        enum MenuState { MAIN, COUNTER, STOPWATCH, HOUR, BRIGHTNESS, CONTRAST };
         MenuState currentMenu = MAIN;
 
         auto drawMainMenu = [&]() {
@@ -182,7 +183,7 @@ int main() {
                 switch (currentMenu) {
                     case MAIN:
                         // Entrar al menú seleccionado
-                        currentMenu = (MenuState)(selected + 1); // 1=COUNTER, 2=STOPWATCH, 3=BRIGHTNESS, 4=CONTRAST
+                        currentMenu = (MenuState)(selected + 1); // 1=COUNTER, 2=HOUR, 3=STOPWATCH, 4=BRIGHTNESS, 5=CONTRAST
                         break;
 
                     case COUNTER:
@@ -199,6 +200,25 @@ int main() {
                         selected = 0;
                         drawMainMenu();
                         std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                        break;
+
+                    case HOUR:
+                        // Mostrar hora actual y volver
+                        {
+                            lcd.clear();
+                            lcd.home();
+                            lcd.writeString("Hora actual:");
+                            lcd.setCursor(0, 1);
+                            lcd.writeString(currentTime().c_str());
+                            // Esperar switch para volver
+                            while (encoder.isSwitchPressed() && running) {
+                                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                            }
+                            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                            currentMenu = MAIN;
+                            selected = 0;
+                            drawMainMenu();
+                        }
                         break;
 
                     case BRIGHTNESS:
