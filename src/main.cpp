@@ -117,7 +117,7 @@ int main() {
     std::signal(SIGTERM, signalHandler);
 
     try {
-        Encoder encoder(1, 12, 22);
+        Encoder encoder(5, 1, 4);
 
         LCD lcd("/dev/i2c-1", 0x27);
         lcd.init();

@@ -118,9 +118,9 @@ private:
     static constexpr uint32_t DELAY_CLEAR = 2000;
     static constexpr uint32_t DELAY_HOME = 2000;
 
-    static constexpr int ENCODER_PIN_A = 1;
-    static constexpr int ENCODER_PIN_B = 12;
-    static constexpr int ENCODER_SWITCH = 22;
+    static constexpr int ENCODER_PIN_A = 5;
+    static constexpr int ENCODER_PIN_B = 1;
+    static constexpr int ENCODER_SWITCH = 4;
 
     static constexpr const char* MENU_OPTIONS[5] = {
         "1. Contador",
