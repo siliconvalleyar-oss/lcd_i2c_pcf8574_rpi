@@ -1,6 +1,21 @@
 # Build artifacts
 obj/
 bin/
+build/
+
+# Compiled binaries
+*.out
+*.exe
+
+# Object files
+*.o
+*.obj
+
+# Dependencies
+*.pyc
+__pycache__/
+venv/
+.env
 
 # IDE files
 .vscode/
@@ -13,21 +28,13 @@ bin/
 .DS_Store
 Thumbs.db
 
-# Compiled binaries
-App
-*.exe
-*.out
-
-# Object files
-*.o
-*.obj
-
-# Dependencies
-deps/
-
 # Logs
 *.log
 
 # Temporary files
 *.tmp
 *.temp
+
+# Raspberry Pi specific
+*.so
+# GPIO/Python scripts bytecode

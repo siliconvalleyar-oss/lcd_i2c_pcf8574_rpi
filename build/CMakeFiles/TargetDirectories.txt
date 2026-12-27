@@ -1,3 +1,0 @@
-/mnt/disk/src/raspberry_src/LCDH4478_CFAH2004A_PCF8574/build/CMakeFiles/encoder_rotativo.dir
-/mnt/disk/src/raspberry_src/LCDH4478_CFAH2004A_PCF8574/build/CMakeFiles/edit_cache.dir
-/mnt/disk/src/raspberry_src/LCDH4478_CFAH2004A_PCF8574/build/CMakeFiles/rebuild_cache.dir
