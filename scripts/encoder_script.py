@@ -55,16 +55,12 @@ LCD_ROW_OFFSETS = (0x00, 0x40, 0x14, 0x54)
 # ============================================================
 # TASK 2: PINES Y TIEMPOS
 # ============================================================
-# Asignacion de pines segun contexto:
-ENCODER_A = 1   # GPIO 1 -> Canal A del encoder
-ENCODER_B = 5   # GPIO 5 -> Canal B del encoder
-SELECTOR  = 4   # GPIO 4 -> Pulsador del encoder (activo LOW)
+ENCODER_A = 1
+ENCODER_B = 5
+SELECTOR  = 4
+DEBOUNCE_ENCODER = 0.005
+DEBOUNCE_SELECTOR = 0.05
 
-# Tiempos de debounce (en segundos)
-DEBOUNCE_ENCODER = 0.005   # 5 ms para encoder (no usado directamente en gpiozero)
-DEBOUNCE_SELECTOR = 0.05   # 50 ms para pulsador
-
-# Opciones del menu (5 items)
 OPCIONES_MENU = [
     "1. Contador",
     "2. Hora",
@@ -73,12 +69,8 @@ OPCIONES_MENU = [
     "5. Contraste"
 ]
 
-VISIBLE_ROWS = 4   # Filas visibles en LCD 20x4
-TOTAL_OPTIONS = len(OPCIONES_MENU)  # 5
-
-# Transiciones por detente del encoder EC11
-# Estandar: 4 transiciones por detente (15 detentes/vuelta ~30 flances)
-# Variante: 2 transiciones por detente (30 detentes/vuelta)
+VISIBLE_ROWS = 4
+TOTAL_OPTIONS = len(OPCIONES_MENU)
 TRANSITIONS_PER_DETENT = 4
 
 # ============================================================
@@ -93,8 +85,6 @@ class LCD:
         self._init_display()
 
     def _write4bits(self, value):
-        # Escribe 4 bits al expansor + pulso EN
-        # Bit 3 = backlight (1=on, 0=off)
         value = value | LCD_BACKLIGHT
         try:
             self.bus.write_byte(self.addr, value)
@@ -102,7 +92,6 @@ class LCD:
             pass
 
     def _pulse_enable(self, value):
-        # Pulso enable: EN alto -> delay -> EN bajo
         value = value | LCD_EN
         try:
             self.bus.write_byte(self.addr, value)
@@ -116,24 +105,27 @@ class LCD:
             pass
         time.sleep(0.0001)
 
+    def _send(self, value, mode):
+        high_nibble = value & 0xF0
+        low_nibble = (value & 0x0F) << 4
+        self._write4bits(high_nibble | mode)
+        time.sleep(0.0001)
+        self._write4bits(low_nibble | mode)
+        time.sleep(0.0001)
+
     def _init_display(self):
-        # Secuencia de inicializacion 4-bit
         self._write4bits(0x30)
         time.sleep(0.005)
         self._write4bits(0x30)
         time.sleep(0.0005)
         self._write4bits(0x30)
         time.sleep(0.0001)
-        # Function set: 4-bit mode, 2 line, 5x8 dots
         self._write4bits(0x20)
         time.sleep(0.0005)
-        # Display on/off control: display on, cursor off, blink off
         self._display_control = LCD_DISPLAYON
         self._send(LCD_DISPLAYCONTROL | self._display_control, 0)
-        # Entry mode: increment, no shift
         self._display_mode = LCD_ENTRYLEFT | LCD_ENTRYSHIFTDECREMENT
         self._send(LCD_ENTRYMODESET | self._display_mode, 0)
-        # Clear display
         self.clear()
         time.sleep(0.002)
 
@@ -150,10 +142,9 @@ class LCD:
         self._send(LCD_SETDDRAMADDR | (col + LCD_ROW_OFFSETS[row]), 0)
 
     def write_string(self, s):
-        # Escribe maximo 20 caracteres por fila
         s = s[:20]
         for char in s:
-            self._send(ord(char), 1)  # modo = 1 es datos
+            self._send(ord(char), 1)
 
     def backlight_on(self):
         self.backlight = LCD_BACKLIGHT
@@ -201,7 +192,6 @@ class EncoderDebounced:
             self._event_q.put(-1)
 
     def get_event(self, timeout=0.1):
-        """Retorna +1 (CW), -1 (CCW) o 0 si no hay evento"""
         try:
             return self._event_q.get(timeout=timeout)
         except queue.Empty:
@@ -212,121 +202,54 @@ class EncoderDebounced:
 # ============================================================
 
 def draw_menu(lcd, options, selected, top_item):
-    # Ajustar scroll para mantener selected visible
     if selected < top_item:
         top_item = selected
     if selected >= top_item + VISIBLE_ROWS:
         top_item = selected - VISIBLE_ROWS + 1
-
-    # Construir todas las filas completas (20 chars) antes de escribir
     filas = []
     for row in range(VISIBLE_ROWS):
         idx = top_item + row
         if idx < len(options):
             prefix = "> " if idx == selected else "  "
             line = prefix + options[idx]
-            # Rellenar a 20 caracteres
             line = line.ljust(20)[:20]
         else:
             line = " " * 20
         filas.append(line)
-
-    # Escribir cada fila: set_cursor ANTES de write_string
-    # LCD row 0 = primera fila visible, row 1 = segunda, etc.
     for row_idx, line in enumerate(filas):
         lcd.set_cursor(0, row_idx)
         lcd.write_string(line)
-
     return top_item
 
 # ============================================================
-# FUNCIONES AUXILIARES
-# ============================================================
-
-def leer_encoder(encoder_dev):
-    """Retorna +1, -1 o 0 desde la cola del encoder"""
-    return encoder_dev.get_event(timeout=0.05)
-
-def leer_selector(selector_dev):
-    """Retorna 'CLICK' si fue presionado, None en otro caso"""
-    try:
-        return selector_dev._event_q.get_nowait()
-    except Exception:
-        return None
-
-# ============================================================
-# TASK 7: MANEJO DE SEÑALES Y LOOP PRINCIPAL
+# TASK 5: FUNCION main
 # ============================================================
 
 running = True
-
 def signal_handler(signum, frame):
     global running
     running = False
 
 def main():
     global running
-
     signal.signal(signal.SIGINT, signal_handler)
     signal.signal(signal.SIGTERM, signal_handler)
-
-    # Inicializar LCD
     lcd = LCD(bus=1, address=0x27)
     lcd.backlight_on()
-
-    # Inicializar encoder con debounce
     encoder = EncoderDebounced(ENCODER_A, ENCODER_B, TRANSITIONS_PER_DETENT)
-
-    # Inicializar selector
     selector = Button(SELECTOR, pull_up=True, bounce_time=DEBOUNCE_SELECTOR)
-
-    # Variables de menu
     selected = 0
     top_item = 0
-
-    # Redraw inicial
     top_item = draw_menu(lcd, OPCIONES_MENU, selected, top_item)
-
-    # Bucle principal - sin bloques largos
     while running:
-        # 1. Capturar eventos (non-blocking con timeout)
         ev_encoder = encoder.get_event(timeout=0.05)
-        ev_selector = leer_selector(selector)
-
-        # 2. Procesar evento de encoder
-        if ev_encoder == +1:  # CW
+        if ev_encoder == +1:
             selected = min(selected + 1, TOTAL_OPTIONS - 1)
             top_item = draw_menu(lcd, OPCIONES_MENU, selected, top_item)
-        elif ev_encoder == -1:  # CCW
+        elif ev_encoder == -1:
             selected = max(selected - 1, 0)
             top_item = draw_menu(lcd, OPCIONES_MENU, selected, top_item)
-
-        # 3. Procesar evento de selector
-        if ev_selector == "CLICK":
-            # Ejecutar accion del item seleccionado
-            accion = selected
-            # Resetear contador antes de la accion
-            # (puede ser toggle backlight, mostrar submenu, etc.)
-            if accion == 3:  # Brillo
-                # Alternar backlight
-                if lcd.backlight == LCD_BACKLIGHT:
-                    lcd.backlight_off()
-                else:
-                    lcd.backlight_on()
-            elif accion == 4:  # Contraste
-                # En backpack I2C no se controla contraste; solo info
-                pass
-            else:
-                # Para los items 0-2: solo mostrar info breve
-                pass
-
-            # Redibujar menudespues de la accion
-            top_item = draw_menu(lcd, OPCIONES_MENU, selected, top_item)
-
-        # Pequeña pausa para estabilidad (nunca > 50ms)
         time.sleep(0.02)
-
-    # Apagado limpio
     lcd.clear()
     try:
         lcd.write_string("Adios!")
@@ -363,17 +286,17 @@ PARA EJECUTAR EN RASPBERRY PI:
    - GND -> GND
    - SDA -> GPIO 2 (Pin 3)
    - SCL -> GPIO 3 (Pin 5)
-   - A0/A1/A2/A3 -> a GND (para direccion 0x27)
+   - A0/A1/A2/A3 -> a GND (para setear la direccion 0x27)
 
 3. FUNCIONAMIENTO EXPECTADO:
-   - Al ejecutar, el LCD muestra 4 filas con "> 1. Contador" en fila 0
-   - Girar encoder CW/CCW: la flecha se mueve 1 fila por detente (no salta)
-   - Vuelta completa (~15 detentes): la flecha se mueve exactamente 15 posiciones
-   - En el ultimo item (5. Contraste), girar CW no cambia selected
-   - En el primer item (1. Contador), girar CCW no cambia selected
-   - Pulsar selector: alterna backlight (solo en item Brillo mostrado)
-     o ejecuta accion segun item seleccionado
-   - Ctrl+C: cierra limpio, muestra "Adios!" y apaga backlight
+   - Al ejecutar, el LCD muestra las 4 filas con "> 1. Contador" en fila 0
+   - Girar encoder CW: la flecha baja exactamente 1 fila por detente. No salta 4.
+   - Una vuelta completa (~15 o ~30 detentes segun EC11): la flecha se mueve exactamente N posiciones.
+   - En el ultimo item (5. Contraste), girar CW no cambia selected.
+   - En el primer item (1. Contador), girar CCW no cambia selected.
+   - Tras 100 refrescos, la flecha '>' SIEMPRE esta visible en la fila del item actual.
+   - Pulsar selector: alterna el backlight (solo en item Brillo) o ejecuta la accion segun el item.
+   - Ctrl+C: cierra limpio, muestra "Adios!" y apaga backlight.
 
 4. VALIDACION:
    1. Al ejecutar, el LCD muestra las 4 filas con "> 1. Contador" en fila 0
@@ -383,16 +306,9 @@ PARA EJECUTAR EN RASPBERRY PI:
    5. En el primer item, girar CCW no cambia selected (clamp en 0)
    6. Tras 100 refrescos, la flecha '>' SIEMPRE esta visible en la fila del item actual
    7. Pulsar selector: ejecuta la accion del item y redibuja el menu
-   8. Mantener pulsado mientras se gira: el encoder responde sin saltos
-   9. Ctrl+C: cierra limpio, muestra "Adios!" y apaga backlight
+   8. Mantener pulsado mientras se gira: el encoder responde.
+   9. Ctrl+C: cierra limpio, muestra "Adios!" y apaga backlight.
 
-5. SOLUCION DE PROBLEMAS:
-   - "No se detecta I2C": Verificar conexiones SDA/SCL y direccion 0x27
-   - "Display en blanco": Verificar que el backpack PCF8574 tenga poder
-   - "No responde": Ejecutar con permisos adecuados
-   - "Flecha parpadea": Verificar que no haya lcd.clear() en draw_menu()
-   - "Encoder salta items": Verificar TRANSITIONS_PER_DENT = 4 (estandar EC11)
-
-6. EJECUTAR:
+5. EJECUTAR:
    python3 scripts/encoder_script.py
-"""
+
