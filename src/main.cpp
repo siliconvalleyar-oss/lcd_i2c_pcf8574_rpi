@@ -1,6 +1,9 @@
 #include "input.hpp"
 #include "lcd.hpp"
 #include "menu.hpp"
+#include "display.hpp"
+#include "i2cdisplay.hpp"
+#include "st7920display.hpp"
 
 #include <csignal>
 #include <cstdlib>
@@ -10,15 +13,17 @@
 #include <unistd.h>
 
 namespace {
-// --- Configuracion del hardware (numeracion BCM) ---
 constexpr unsigned PIN_A = 5;
 constexpr unsigned PIN_B = 1;
 constexpr unsigned PIN_SW = 4;
-constexpr bool REVERSE = false;    // true si el giro va al reves
-constexpr bool HALF_STEP = false;  // true si hacen falta 2 clicks por paso
+constexpr bool REVERSE = false;
+constexpr bool HALF_STEP = false;
 constexpr const char* GPIO_CHIP = "/dev/gpiochip0";
 constexpr const char* I2C_DEV = "/dev/i2c-1";
 constexpr uint8_t LCD_ADDR = 0x27;
+
+// Configuración del display ST7920
+constexpr bool USE_ST7920 = false; // Cambiar a true para usar ST7920
 
 volatile std::sig_atomic_t running = 1;
 void onSignal(int) { running = 0; }
@@ -31,7 +36,7 @@ std::string wallTime() {
 }
 
 // Escribe unicamente los caracteres que cambiaron.
-void update(LCD& lcd, Frame& shown, const Frame& next) {
+void update(Display& lcd, Frame& shown, const Frame& next) {
     for (size_t row = 0; row < next.size(); ++row) {
         size_t col = 0;
         while (col < next[row].size()) {
@@ -51,31 +56,45 @@ int main() {
     std::signal(SIGTERM, onSignal);
 
     try {
-        GpioInput input(GPIO_CHIP, PIN_A, PIN_B, PIN_SW, REVERSE, HALF_STEP);
-        LCD lcd(I2C_DEV, LCD_ADDR);
-        lcd.init(); // deja la pantalla borrada
+        // Crear el display adecuado según la configuración
+        std::unique_ptr<Display> display;
+#if USE_ST7920
+        display = std::make_unique<St7920Display>();
+#else
+        display = std::make_unique<I2cDisplay>(I2C_DEV, LCD_ADDR);
+#endif
+
+        display->init();
+
+        // Inicializar GPIO input para el encoder y botón
+        GpioInput gpioInput(GPIO_CHIP, PIN_A, PIN_B, PIN_SW, REVERSE, HALF_STEP);
 
         Menu menu;
         Frame shown;
-        shown.fill(std::string(20, ' '));
+        shown.fill(std::string(display->getWidth(), ' '));
         bool light = true;
 
-        while (running) {
-            update(lcd, shown, menu.render(Clock::now(), wallTime()));
+        // Inicializar backlight según tipo de display
+        if (display->getModel() == "CFAH2004A-I2C") {
+            display->backlightOn();
+        }
 
-            for (const Input in : input.wait(50)) menu.handle(in, Clock::now());
+        while (running) {
+            update(*display, shown, menu.render(Clock::now(), wallTime()));
+
+            for (const Input in : gpioInput.wait(50)) menu.handle(in, Clock::now());
 
             if (light != menu.backlight()) {
                 light = menu.backlight();
-                if (light) lcd.backlightOn(); else lcd.backlightOff();
+                if (light) display->backlightOn(); else display->backlightOff();
             }
         }
 
-        lcd.clear();
-        lcd.writeString("Adios!");
+        display->clear();
+        display->writeString("Adios!");
         sleep(1);
-        lcd.backlightOff();
-        lcd.displayOff();
+        display->displayOff();
+        display->backlightOff();
     } catch (const std::exception& e) {
         std::cerr << "Error: " << e.what() << '\n';
         return EXIT_FAILURE;

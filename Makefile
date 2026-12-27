@@ -6,9 +6,11 @@ OBJ_DIR = obj
 BIN_DIR = bin
 TARGET = $(BIN_DIR)/App
 
-SRCS = $(SRC_DIR)/main.cpp $(SRC_DIR)/lcd.cpp $(SRC_DIR)/input.cpp $(SRC_DIR)/menu.cpp
+SRCS = $(SRC_DIR)/main.cpp $(SRC_DIR)/lcd.cpp $(SRC_DIR)/input.cpp $(SRC_DIR)/menu.cpp \
+       $(SRC_DIR)/st7920display.cpp
 OBJS = $(SRCS:$(SRC_DIR)/%.cpp=$(OBJ_DIR)/%.o)
-DEPS = $(INC_DIR)/lcd.hpp $(INC_DIR)/input.hpp $(INC_DIR)/menu.hpp
+DEPS = $(INC_DIR)/lcd.hpp $(INC_DIR)/input.hpp $(INC_DIR)/menu.hpp \
+       $(INC_DIR)/st7920display.hpp
 
 .PHONY: all clean distclean debug release docs test run
 

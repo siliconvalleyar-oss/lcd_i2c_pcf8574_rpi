@@ -1,3 +1,27 @@
+
+
+gpio10 mo -> EXP1 Pin 8 Mi naranja
+gpio9 mi -> EXP1 Pin 7 CS  amarillo
+gpio11 clk->  EXP1 Pin 6 sclk marron ok
+
+gpio10 es DATA naranja  EXP1 Pin físico 8
+gpio9 es CS amarillo  EXP1 Pin físico 7
+gpio11 es CLK  marron  EXP1 Pin físico  6
+
+
+ST7920
+pin 4 RS es CS  
+pin 5 RW DATA
+pin 6 EN SCLK
+
+
+Pin físico 6 (tu placa) = Pin lógico 5 (estándar) = SCLK
+
+Pin físico 7 (tu placa) = Pin lógico 4 (estándar) = CS
+
+Pin físico 8 (tu placa) = Pin lógico 3 (estándar) = SID (MOSI)
+
+
 # LCD HD44780 PCF8574 Driver
 
 Driver completo en C++17 para displays LCD 20x04 (HD44780) controlados mediante un expansor I2C PCF8574, desarrollado para Raspberry Pi (Linux/ARM).
