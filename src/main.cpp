@@ -24,7 +24,7 @@ constexpr const char* I2C_DEV = "/dev/i2c-1";
 constexpr uint8_t LCD_ADDR = 0x27;
 
 // Configuración del display ST7920
-constexpr bool USE_ST7920 = false; // Cambiar a true para usar ST7920
+constexpr bool USE_ST7920 = true; // true = ST7920, false = I2C
 
 volatile std::sig_atomic_t running = 1;
 void onSignal(int) { running = 0; }
