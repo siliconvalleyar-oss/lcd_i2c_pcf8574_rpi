@@ -128,9 +128,6 @@ int main() {
 
         auto drawMenu = [&]() {
             lcd.clear();
-            lcd.home();
-            lcd.writeString("=== Menu LCD ===");
-            lcd.setCursor(0, 1);
 
             const char* options[4] = {
                 "1. Contador",
@@ -146,7 +143,7 @@ int main() {
                     lcd.writeString("  ");
                 }
                 lcd.writeString(options[i]);
-                lcd.setCursor(0, i + 2);
+                lcd.setCursor(0, i);
             }
         };
 
