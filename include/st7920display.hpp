@@ -48,8 +48,10 @@ private:
 
     bool initGpio(const char* chip, unsigned cs, unsigned clk, unsigned data);
 
-    // Cambia UN solo pin. No toca los otros dos.
-    void setPin(unsigned line, bool value);
+    // Cambia UN solo pin. 'index' es el indice dentro del request (0=CS, 1=CLK, 2=DATA),
+    // NO el numero de GPIO (8, 10, 11). Requiere que initGpio haya pedido los offsets
+    // en el orden exacto CS, CLK, DATA (que es lo que hace).
+    void setPin(unsigned index, bool value);
 
     void setCs(bool state);    // aplica polaridad cs_active_low_
     void setClk(bool state);

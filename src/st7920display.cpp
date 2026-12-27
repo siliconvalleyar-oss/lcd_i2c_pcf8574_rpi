@@ -101,17 +101,19 @@ bool St7920Display::initGpio(const char* chip, unsigned cs,
 // ---------------------------------------------------------------------------
 // Escritura de UN solo pin (no toca los otros dos) — FIX crítico
 // ---------------------------------------------------------------------------
-void St7920Display::setPin(unsigned line, bool value) {
+void St7920Display::setPin(unsigned index, bool value) {
     if (gpioFd_ < 0) return;
 
     struct gpio_v2_line_values values;
     std::memset(&values, 0, sizeof(values));
-    values.mask = 1u << line;
-    values.bits = value ? (1u << line) : 0u;
+    // IMPORTANTE: mask/bits usan el INDICE dentro del request (0=CS, 1=CLK, 2=DATA),
+    // NO el numero de GPIO (8, 10, 11). El kernel valida mask contra num_lines.
+    values.mask = 1u << index;
+    values.bits = value ? (1u << index) : 0u;
 
     int rc = ::ioctl(gpioFd_, GPIO_V2_LINE_SET_VALUES_IOCTL, &values);
     if (rc < 0) {
-        std::cerr << "Warning: setPin(" << line << ") failed: "
+        std::cerr << "Warning: setPin(index=" << index << ") failed: "
                   << strerror(errno) << std::endl;
     }
 }
@@ -120,14 +122,13 @@ void St7920Display::setPin(unsigned line, bool value) {
 // Setters — solo escriben SU pin, respetando el estado de los demás
 // ---------------------------------------------------------------------------
 void St7920Display::setCs(bool state) {
-    // state=true  -> CS activo (físicamente HIGH si cs_active_low_=false)
-    // state=false -> CS inactivo
+    // state=true -> CS activo. Con cs_active_low_=false, fisicamente HIGH.
     bool phys = cs_active_low_ ? !state : state;
-    setPin(cs_line_, phys);
+    setPin(0, phys);   // CS = offsets[0] = indice 0
 }
 
-void St7920Display::setClk(bool state)  { setPin(clk_line_,  state); }
-void St7920Display::setData(bool state) { setPin(data_line_, state); }
+void St7920Display::setClk(bool state)  { setPin(1, state); }  // CLK = offsets[1] = indice 1
+void St7920Display::setData(bool state) { setPin(2, state); }  // DATA = offsets[2] = indice 2
 
 // ---------------------------------------------------------------------------
 // Protocolo ST7920 modo serie — idéntico al st7920.py que funciona
