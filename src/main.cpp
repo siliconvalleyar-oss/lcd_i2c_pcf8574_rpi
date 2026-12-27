@@ -38,6 +38,9 @@ std::string wallTime() {
 
 // Escribe unicamente las celdas que cambiaron. Una celda es 1 caracter en el
 // LCD I2C y 2 en el ST7920 (cada direccion de su DDRAM guarda un par).
+
+// Escribe unicamente las celdas que cambiaron. Una celda es 1 caracter en el
+// LCD I2C y 2 en el ST7920 (cada direccion de su DDRAM guarda un par).
 void update(Display& lcd, Frame& shown, const Frame& next) {
     const size_t width = static_cast<size_t>(lcd.getWidth());
     const size_t cell = static_cast<size_t>(lcd.getCellWidth());
@@ -113,9 +116,13 @@ int main() {
                 std::cerr << "\r" << menu.render(Clock::now(), wallTime())[0] << std::flush;
             }
 
-            // Manejar entrada - si GPIO falló, simular con entrada de consola
+            // Manejar entrada - GPIO (botón y encoder)
             if (gpioInput) {
-                for (const Input in : gpioInput->wait(50)) menu.handle(in, Clock::now());
+                // Wait for button presses and encoder events
+                std::vector<Input> button_inputs = gpioInput->wait(50);
+                for (const Input in : button_inputs) {
+                    menu.handle(in, Clock::now());
+                }
             } else {
                 // Modo simulación: leer tecla Enter para seleccionar, flechas para navegar
                 // Esto es solo para testing sin hardware
