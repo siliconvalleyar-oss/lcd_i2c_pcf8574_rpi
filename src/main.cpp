@@ -57,7 +57,8 @@ class Encoder {
 public:
     Encoder(int pinA, int pinB, int pinSwitch)
         : pinA_(pinA), pinB_(pinB), pinSwitch_(pinSwitch),
-          lastStateA_(false), lastStateB_(false) {
+          lastStateA_(false), lastStateB_(false),
+          lastDebounceTime_() {
         gpioA_.reset(new GPIO(pinA));
         gpioB_.reset(new GPIO(pinB));
         gpioSw_.reset(new GPIO(pinSwitch));
@@ -69,25 +70,37 @@ public:
         bool stateA = gpioA_->read();
         bool stateB = gpioB_->read();
 
+        // Debounce: solo procesar si han pasado >5ms desde último cambio
+        auto now = std::chrono::steady_clock::now();
+        auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastDebounceTime_).count();
+        
+        if (elapsed < 5) {
+            return 0; // Demasiado pronto, ignorar
+        }
+
         if (stateA != lastStateA_ || stateB != lastStateB_) {
+            // Determinar dirección por el orden de los cambios del encoder cuadrado
             int delta = 0;
             if (stateA != lastStateA_) {
+                // Cambio en A
                 if (stateA != stateB) {
-                    delta = 1;
+                    delta = 1; // Un sentido (ej. izquierda a derecha)
                 } else {
-                    delta = -1;
+                    delta = -1; // Otro sentido (derecha a izquierda)
                 }
             } else if (stateB != lastStateB_) {
+                // Cambio en B
                 if (stateA != stateB) {
-                    delta = -1;
+                    delta = -1; // Sentido inverso
                 } else {
-                    delta = 1;
+                    delta = 1; // Sentido directo
                 }
             }
 
             if (delta != 0) {
                 lastStateA_ = stateA;
                 lastStateB_ = stateB;
+                lastDebounceTime_ = now; // Resetear debounce
                 return delta;
             }
         }
@@ -107,6 +120,7 @@ private:
     std::unique_ptr<GPIO> gpioSw_;
     bool lastStateA_;
     bool lastStateB_;
+    std::chrono::steady_clock::time_point lastDebounceTime_;
 };
 
 int main() {
@@ -164,6 +178,7 @@ int main() {
         }
 
         drawMainMenu();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1000)); // Mantener estable al inicio
 
         while (running) {
             int direction = encoder.readDirection();
@@ -171,7 +186,9 @@ int main() {
                 selected += direction;
                 if (selected < 0) selected = totalOptions - 1;
                 if (selected >= totalOptions) selected = 0;
+                // Solo redibujar si cambió la selección
                 drawMainMenu();
+                // Debounce más largo para evitar lecturas falsas rápidas
                 std::this_thread::sleep_for(std::chrono::milliseconds(200));
             }
 
@@ -207,15 +224,13 @@ int main() {
                         {
                             lcd.clear();
                             lcd.home();
-                            // Mostrar en la primera línea
                             lcd.writeString("Hora actual:");
                             lcd.setCursor(0, 1);
-                            // Mostrar hora en la segunda línea
                             lcd.writeString(currentTime().c_str());
                             // Tercera línea con instrucción
                             lcd.setCursor(0, 2);
                             lcd.writeString("Presione selector");
-                            // Cuarta línea vacía o mensaje
+                            // Cuarta línea
                             lcd.setCursor(0, 3);
                             // Esperar switch para volver
                             while (encoder.isSwitchPressed() && running) {
@@ -260,8 +275,8 @@ int main() {
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
             }
 
-            // Pequeña pausa para estabilidad - SIN redibujado constante
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            // Pequeña pausa para estabilidad - SIN redibujado constante cuando no hay entrada
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
 
         lcd.clear();
