@@ -14,9 +14,9 @@
 #include <memory>
 
 namespace {
-constexpr unsigned PIN_A = 5;
-constexpr unsigned PIN_B = 1;
-constexpr unsigned PIN_SW = 4;
+constexpr unsigned PIN_A = 2;//5;
+constexpr unsigned PIN_B = 3;//1;
+constexpr unsigned PIN_SW = 1;//4;
 constexpr bool REVERSE = false;
 constexpr bool HALF_STEP = false;
 constexpr const char* GPIO_CHIP = "/dev/gpiochip0";
